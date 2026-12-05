@@ -2653,12 +2653,12 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
       <div class="card">
         <div class="card-title">Loan amortisation calculator</div>
         <div class="g3" style="margin-bottom:10px">
-          <div class="fg" style="margin:0"><label>Loan amount (€)</label><input type="number" id="am-principal" value="200000" min="0" step="1000" style="font-family:var(--mono)" data-action-input="wealth-am-calc"></div>
+          <div class="fg" style="margin:0"><label>Loan amount (€)</label><input placeholder="balance" type="number" id="am-principal" min="0" step="1000" style="font-family:var(--mono)" data-action-input="wealth-am-calc"></div>
           <div class="fg" style="margin:0">
             <label>Annual rate (%) <button class="btn xs ghost" style="font-size:10px;padding:1px 6px;margin-left:4px" data-action="wealth-am-euribor" title="Use current Euribor + your spread from mortgage checker">Use Euribor</button></label>
-            <input type="number" id="am-rate" value="3.5" min="0" step="0.01" style="font-family:var(--mono)" data-action-input="wealth-am-calc">
+            <input placeholder="rate" type="number" id="am-rate" min="0" step="0.01" style="font-family:var(--mono)" data-action-input="wealth-am-calc">
           </div>
-          <div class="fg" style="margin:0"><label>Term (years)</label><input type="number" id="am-years" value="25" min="1" max="50" step="1" style="font-family:var(--mono)" data-action-input="wealth-am-calc"></div>
+          <div class="fg" style="margin:0"><label>Term (years)</label><input placeholder="years" type="number" id="am-years" min="0.5" max="50" step="any" style="font-family:var(--mono)" data-action-input="wealth-am-calc"></div>
         </div>
         <div class="stat-grid" id="am-stats" style="margin-bottom:10px">
           <div class="stat"><div class="stat-lbl">Monthly payment</div><div class="stat-val" id="am-monthly">—</div></div>
@@ -2748,7 +2748,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
           </div>
           <div class="fg" style="margin:0">
             <label>Your bank rate <span style="font-size:10px;color:var(--ink3);font-weight:400;text-transform:none;letter-spacing:0">% p.a.</span></label>
-            <input type="number" id="rm-bank" value="3.110" step="0.001" min="0" data-action-input="wealth-rm-calc">
+            <input placeholder="your current rate" type="number" id="rm-bank" step="0.001" min="0" data-action-input="wealth-rm-calc">
           </div>
           <div class="fg" style="margin:0">
             <label>Max spread limit <span style="font-size:10px;color:var(--ink3);font-weight:400;text-transform:none;letter-spacing:0">(pp above Euribor)</span></label>
@@ -2940,33 +2940,71 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
           <div id="mg-s-title" style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Start tracking your mortgage</div>
           <div class="g3" style="margin-bottom:8px">
             <div class="fg" style="margin:0"><label>Balance as of</label><input type="date" id="mg-s-date"></div>
-            <div class="fg" style="margin:0"><label>Outstanding balance (€)</label><input type="number" id="mg-s-balance" min="0" step="0.01" style="font-family:var(--mono)"></div>
-            <div class="fg" style="margin:0"><label>Current rate (% a year)</label><input type="number" id="mg-s-rate" min="0" max="100" step="0.001" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Outstanding balance (<span class="cur"></span>)</label><input type="number" id="mg-s-balance" min="0" step="0.01" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Current rate (% a year)</label><div style="display:flex;gap:6px"><input type="number" id="mg-s-rate" min="0" max="100" step="0.001" style="font-family:var(--mono);flex:1;min-width:0"><button class="btn xs" data-action="mg-solve" data-target="setup" title="Work out the exact rate from your monthly bank debit">Solve %</button></div></div>
             <div class="fg" style="margin:0"><label>Rate fixed until (optional)</label><input type="date" id="mg-s-fixed"></div>
           </div>
+          <div class="g3" style="margin-bottom:8px">
+            <div class="fg" style="margin:0"><label>Months left at that date</label><input type="number" id="mg-s-term" min="0" max="1200" step="1" placeholder="e.g. 300 = 25 years" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Monthly bank fee (<span class="cur"></span>)</label><input type="number" id="mg-s-fee" min="0" step="0.01" placeholder="0" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Monthly bank debit (<span class="cur"></span>) — to solve the rate</label><input type="number" id="mg-s-debit" min="0" step="0.01" style="font-family:var(--mono)"></div>
+          </div>
+          <div id="mg-s-solve-note" style="font-size:12px;margin:-2px 0 8px"></div>
           <div style="display:flex;gap:8px"><button class="btn sm primary" data-action="mg-setup-save">Save</button><button class="btn sm ghost" data-action="mg-setup-cancel">Cancel</button></div>
-          <div style="font-size:11px;color:var(--ink3);margin-top:6px">Tracking starts from this balance — nothing is estimated for earlier months. The rate is only the default for new payments; payments already recorded keep their own rate.</div>
+          <div style="font-size:11px;color:var(--ink3);margin-top:6px">Tracking starts from this balance — nothing is estimated for earlier months. Not sure of the rate? Type your monthly bank debit (and the fee in it) and press Solve %. Payments already recorded keep their own rate and fee.</div>
         </div>
         <div id="mortgage-pay-form" style="display:none;background:var(--s1);border-radius:var(--rs);padding:12px;margin-bottom:12px">
           <input type="hidden" id="mg-id">
           <div id="mg-title" style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Add payment</div>
           <div class="g3" style="margin-bottom:8px">
-            <div class="fg" style="margin:0"><label>Date</label><input type="date" id="mg-date"></div>
-            <div class="fg" style="margin:0"><label>Payment (€)</label><input type="number" id="mg-amount" min="0" step="0.01" style="font-family:var(--mono)"></div>
-            <div class="fg" style="margin:0"><label>Rate for this payment (% a year)</label><input type="number" id="mg-rate" min="0" max="100" step="0.001" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Date</label><input type="date" id="mg-date" data-action-change="mg-pay-date"></div>
+            <div class="fg" style="margin:0"><label>Debit from your account (<span class="cur"></span>)</label><input type="number" id="mg-amount" min="0" step="0.01" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Rate for this payment (% a year)</label><div style="display:flex;gap:6px"><input type="number" id="mg-rate" min="0" max="100" step="0.001" style="font-family:var(--mono);flex:1;min-width:0"><button class="btn xs" data-action="mg-solve" data-target="pay" title="Work out the exact rate from this debit">Solve %</button></div></div>
+            <div class="fg" style="margin:0"><label>Bank fee in it (<span class="cur"></span>) — optional</label><input type="number" id="mg-fee" min="0" step="0.01" style="font-family:var(--mono)"></div>
           </div>
           <div style="display:flex;gap:8px"><button class="btn sm primary" data-action="mg-pay-save">Save</button><button class="btn sm ghost" data-action="mg-pay-cancel">Cancel</button></div>
-          <div style="font-size:11px;color:var(--ink3);margin-top:6px">If your rate changed, enter the new rate here — earlier payments are not touched. Interest = opening balance × rate ÷ 12.</div>
+          <div id="mg-solve-note" style="font-size:12px;margin-top:6px"></div>
+          <div style="font-size:11px;color:var(--ink3);margin-top:6px">The rate is filled in from your terms and timeline for this date — change it, or press Solve % to work it out from the debit. Earlier payments are not touched. Interest = opening balance × rate ÷ 12; a bank fee is not interest.</div>
         </div>
         <div id="d-mortgage"></div>
+        <div id="mg-rate-history" style="display:none;margin-top:14px;border-top:.5px solid var(--bdr);padding-top:12px">
+          <div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:6px">Rate changes</div>
+          <div id="d-mg-rh"></div>
+          <input type="hidden" id="mg-rh-id">
+          <div class="g2" style="margin:8px 0">
+            <div class="fg" style="margin:0"><label>Effective date</label><input type="date" id="mg-rh-date"></div>
+            <div class="fg" style="margin:0"><label>Rate (% a year)</label><div style="display:flex;gap:6px"><input type="number" id="mg-rh-rate" min="0" max="100" step="0.001" style="font-family:var(--mono);flex:1;min-width:0"><button class="btn xs" data-action="mg-solve" data-target="rh" title="Work out the rate from the payment on the right">Solve %</button></div></div>
+            <div class="fg" style="margin:0"><label>Monthly payment (<span class="cur"></span>) — optional</label><input type="number" id="mg-rh-payment" min="0" step="0.01" style="font-family:var(--mono)"></div>
+            <div class="fg" style="margin:0"><label>Note</label><input type="text" id="mg-rh-note" maxlength="120" placeholder="e.g. Euribor reset"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm primary" id="mg-rh-save" data-action="mg-rh-save">Add rate change</button><button class="btn sm ghost" data-action="mg-rh-clear">Clear</button><button class="btn sm ghost" data-action="mg-rh-apply" title="Replace the recorded rate of logged payments with the rate in force on their date (asks first)">Apply the timeline to logged payments</button></div>
+          <div id="mg-rh-solve-note" style="font-size:12px;margin-top:6px"></div>
+        </div>
         <div id="mortgage-outlook" style="display:none;margin-top:14px;border-top:.5px solid var(--bdr);padding-top:12px">
           <div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:6px">Outlook (estimates)</div>
+          <details id="mg-terms" style="margin-bottom:10px"><summary style="cursor:pointer;font-size:12px;color:var(--ink3)">Rate terms — variable, fixed, or fixed then variable</summary>
+            <div style="margin-top:8px">
+              <div class="fg" style="margin:0 0 8px"><label>Rate type</label><select id="mg-t-mode" style="width:100%"><option value="variable">Variable (index + margin)</option><option value="fixed">Fixed</option><option value="mixed">Fixed until a date, then variable</option></select></div>
+              <div class="g2" id="mg-t-fixedbox" style="margin-bottom:8px">
+                <div class="fg" style="margin:0"><label>Fixed rate (% a year)</label><input type="number" id="mg-t-fixed" min="0" max="100" step="0.001" style="font-family:var(--mono)"></div>
+                <div class="fg" style="margin:0"><label id="mg-t-until-lbl">Fixed until</label><input type="date" id="mg-t-until"></div>
+              </div>
+              <div class="g3" id="mg-t-varbox" style="margin-bottom:8px">
+                <div class="fg" style="margin:0"><label>Index</label><select id="mg-t-index" style="width:100%"><option value="euribor-3m">Euribor 3M</option><option value="euribor-6m">Euribor 6M</option><option value="euribor-12m">Euribor 12M</option><option value="sofr">SOFR</option><option value="base">Base rate</option><option value="custom">Custom index</option></select></div>
+                <div class="fg" style="margin:0"><label>Bank margin (points)</label><input type="number" id="mg-t-margin" step="0.001" placeholder="0" style="font-family:var(--mono)"></div>
+                <div class="fg" style="margin:0"><label>Index level now (%) — optional</label><input type="number" id="mg-t-value" step="0.001" style="font-family:var(--mono)"></div>
+              </div>
+              <div id="mg-t-live" style="font-size:11px;color:var(--ink3);margin-bottom:8px;line-height:1.5"></div>
+              <button class="btn sm primary" data-action="mg-terms-save">Save terms</button>
+            </div></details>
           <div id="d-mortgage-proj"></div>
-          <div style="display:flex;gap:8px;align-items:center;margin:10px 0 4px"><label style="font-size:12px;color:var(--ink2)">What if I pay extra each month (€)</label><input type="number" id="mg-extra" min="0" step="10" style="width:110px;font-family:var(--mono)" data-action-input="mg-extra"></div>
+          <div style="display:flex;gap:8px;align-items:center;margin:10px 0 4px;flex-wrap:wrap"><label style="font-size:12px;color:var(--ink2)">Compare with a locked fixed rate (% a year)</label><input type="number" id="mg-alt-rate" min="0" max="100" step="0.001" style="width:110px;font-family:var(--mono)" data-action-input="mg-alt"></div>
+          <div id="d-mortgage-alt"></div>
+          <div style="display:flex;gap:8px;align-items:center;margin:10px 0 4px"><label style="font-size:12px;color:var(--ink2)">What if I pay extra each month (<span class="cur"></span>)</label><input type="number" id="mg-extra" min="0" step="10" style="width:110px;font-family:var(--mono)" data-action-input="mg-extra"></div>
           <div id="d-mortgage-whatif"></div>
           <div style="font-size:11px;color:var(--ink3);margin-top:4px">Assumes the same payment and rate every month from the current balance; nothing is added to your payment history.</div>
           <div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 6px">Check against your lender</div>
-          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="fg" style="margin:0"><label>Statement date</label><input type="date" id="mg-l-date"></div><div class="fg" style="margin:0"><label>Lender's balance (€)</label><input type="number" id="mg-l-balance" min="0" step="0.01" style="font-family:var(--mono);width:140px"></div>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="fg" style="margin:0"><label>Statement date</label><input type="date" id="mg-l-date"></div><div class="fg" style="margin:0"><label>Lender's balance (<span class="cur"></span>)</label><input type="number" id="mg-l-balance" min="0" step="0.01" style="font-family:var(--mono);width:140px"></div>
             <button class="btn sm primary" data-action="mg-lender-save">Compare</button><button class="btn sm ghost" data-action="mg-lender-clear">Clear</button></div>
           <div id="d-mortgage-lender" style="margin-top:6px"></div>
         </div>
@@ -5244,6 +5282,7 @@ function migrate(d) {
     // Keep last 20 migration records
     if (d._migrationLog.length > 20) d._migrationLog = d._migrationLog.slice(-20);
   }
+    if (d.mortgage) d.mortgage = migrateMortgage(d.mortgage);      // idempotent: any earlier mortgage shape → the current one, payments and lender check untouched
   return d;
 }
 
@@ -10829,12 +10868,12 @@ const mortgageInterest = (opening, ratePct) => _mgR2(Math.max(0, +opening || 0) 
 
 // One payment against one opening balance. Pure.
 // → { interestDue, interest, principal, paymentAmount, closingBalance, underpaid, capped }
-function mortgageApplyPayment(opening, amount, ratePct) {
-  const open = _mgR2(Math.max(0, +opening || 0)), amt = _mgR2(Math.max(0, +amount || 0)), due = mortgageInterest(open, ratePct);
-  const interest = Math.min(due, amt);                                  // underpayment: the whole payment goes to interest, never a negative principal
-  let principal = _mgR2(amt - interest), capped = false;
+function mortgageApplyPayment(opening, amount, ratePct, fee) {
+  const open = _mgR2(Math.max(0, +opening || 0)), amt = _mgR2(Math.max(0, +amount || 0)), f = Math.min(_mgR2(Math.max(0, +fee || 0)), amt), net = _mgR2(amt - f), due = mortgageInterest(open, ratePct);
+  const interest = Math.min(due, net);                                  // underpayment: the whole payment (after the bank fee) goes to interest, never a negative principal
+  let principal = _mgR2(net - interest), capped = false;
   if (principal > open) { principal = open; capped = true; }            // the final payment can clear the balance, never push it below 0
-  return { interestDue: due, interest, principal, paymentAmount: _mgR2(interest + principal), closingBalance: _mgR2(open - principal), underpaid: amt < due, capped };
+  return { interestDue: due, interest, principal, fee: f, paymentAmount: _mgR2(interest + principal + f), closingBalance: _mgR2(open - principal), underpaid: net < due, capped };
 }
 
 // Re-derives interest / principal / opening / closing of every payment, in date order (ties keep their list order), from startBalance.
@@ -10842,7 +10881,7 @@ function mortgageApplyPayment(opening, amount, ratePct) {
 function mortgageRecompute(startBalance, payments) {
   let bal = _mgR2(Math.max(0, +startBalance || 0));
   return (Array.isArray(payments) ? payments : []).map((p, i) => ({ p, i })).sort((a, b) => String(a.p.date).localeCompare(String(b.p.date)) || a.i - b.i).map(({ p }) => {
-    const req = _mgReq(p), r = mortgageApplyPayment(bal, req, p.annualRate), out = { ...p };
+    const req = _mgReq(p), r = mortgageApplyPayment(bal, req, p.annualRate, p.fee), out = { ...p };      // each payment keeps its own rate AND its own bank fee
     out.paymentAmount = r.paymentAmount; out.interest = r.interest; out.principal = r.principal; out.openingBalance = bal; out.closingBalance = r.closingBalance;
     if (r.capped) out.requestedAmount = req; else delete out.requestedAmount;
     bal = r.closingBalance; return out;
@@ -10855,7 +10894,7 @@ function mortgageSummary(m) {
   const ps = (Array.isArray(m.payments) ? m.payments : []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))), last = ps[ps.length - 1];
   const balance = last ? _mgR2(+last.closingBalance || 0) : _mgR2(+m.startBalance);
   return { startDate: m.startDate || null, startBalance: _mgR2(+m.startBalance), balance, principalRepaid: _mgR2(ps.reduce((s, p) => s + (+p.principal || 0), 0)),
-    interestPaid: _mgR2(ps.reduce((s, p) => s + (+p.interest || 0), 0)), rate: last ? +last.annualRate : (+m.rate || 0), count: ps.length, paidOff: balance <= 0 };
+    interestPaid: _mgR2(ps.reduce((s, p) => s + (+p.interest || 0), 0)), feesPaid: _mgR2(ps.reduce((s, p) => s + (+p.fee || 0), 0)), rate: last ? +last.annualRate : (+m.rate || 0), count: ps.length, paidOff: balance <= 0 };
 }
 
 // → { ok, error } | { ok, setup:{ startDate, startBalance, rate } }
@@ -10864,21 +10903,28 @@ function validateMortgageSetup(raw) {
   if (!_dbRealDate(startDate)) return { ok: false, error: 'Pick a valid date for the starting balance.' };
   if (!_mgOkAmount(startBalance)) return { ok: false, error: 'Enter the outstanding mortgage balance (more than 0).' };
   if (!(rate >= 0 && rate <= 100)) return { ok: false, error: 'Enter the annual interest rate as a percentage between 0 and 100.' };
-  const setup = { startDate, startBalance: _mgR2(startBalance), rate };
+  const setup = { startDate, startBalance: _mgR2(startBalance), rate }, blank = x => x === '' || x === null || x === undefined;
   if (raw && 'fixedUntil' in raw) {            // optional end of the fixed-rate period; '' clears it, a missing key leaves it alone
     const f = raw.fixedUntil;
-    if (f === '' || f === null || f === undefined) setup.fixedUntil = ''; else if (_dbRealDate(f)) setup.fixedUntil = f; else return { ok: false, error: 'Pick a valid date for the end of the fixed rate, or leave it empty.' };
+    if (blank(f)) setup.fixedUntil = ''; else if (_dbRealDate(f)) setup.fixedUntil = f; else return { ok: false, error: 'Pick a valid date for the end of the fixed rate, or leave it empty.' };
+  }
+  if (raw && 'termMonths' in raw) {            // months LEFT at the start date; empty = unknown
+    if (blank(raw.termMonths)) setup.termMonths = 0; else { const n = _mgNum(raw.termMonths); if (!(Number.isInteger(n) && n >= 0 && n <= 1200)) return { ok: false, error: 'Enter the months you have left as a whole number (for example 300 for 25 years), or leave it empty.' }; setup.termMonths = n; }
+  }
+  if (raw && 'monthlyFee' in raw) {            // the fixed bank / account fee that is part of every direct debit
+    if (blank(raw.monthlyFee)) setup.monthlyFee = 0; else { const n = _mgNum(raw.monthlyFee); if (!(n >= 0 && n <= 100000)) return { ok: false, error: 'Enter the monthly bank fee (0 or more), or leave it empty.' }; setup.monthlyFee = _mgR2(n); }
   }
   return { ok: true, setup };
 }
 // → { ok, error } | { ok, payment:{ date, amount, annualRate } } — `amount` is what was entered
 function validateMortgagePayment(raw, m) {
-  const amount = _mgNum(raw && raw.paymentAmount), rate = _mgNum(raw && raw.annualRate), date = raw && raw.date;
+  const amount = _mgNum(raw && raw.paymentAmount), rate = _mgNum(raw && raw.annualRate), date = raw && raw.date, feeRaw = raw && raw.fee;
   if (!_dbRealDate(date)) return { ok: false, error: 'Pick a valid payment date.' };
   if (m && m.startDate && date < m.startDate) return { ok: false, error: `Tracking starts on ${m.startDate} — a payment cannot be dated before it.` };
   if (!_mgOkAmount(amount)) return { ok: false, error: 'Enter the payment amount (more than 0).' };
   if (!(rate >= 0 && rate <= 100)) return { ok: false, error: 'Enter the annual interest rate as a percentage between 0 and 100.' };
-  return { ok: true, payment: { date, amount: _mgR2(amount), annualRate: rate } };
+  let fee; if (!(feeRaw === undefined || feeRaw === null || String(feeRaw).trim() === '')) { fee = _mgNum(feeRaw); if (!(fee >= 0 && fee <= 1e6)) return { ok: false, error: 'Enter the bank fee in this payment (0 or more), or leave it empty.' }; if (fee >= amount) return { ok: false, error: 'The payment must be larger than the bank fee in it.' }; }
+  return { ok: true, payment: { date, amount: _mgR2(amount), annualRate: rate, ...(fee !== undefined ? { fee: _mgR2(fee) } : {}) } };
 }
 
 // Set up (or change) the starting balance / date / default rate. Existing payments keep their dates, amounts and rates and are re-chained from the new balance.
@@ -10886,9 +10932,11 @@ function mortgageSetStart(d, raw) {
   const v = validateMortgageSetup(raw); if (!v.ok) return v;
   const ps = (d.mortgage && Array.isArray(d.mortgage.payments)) ? d.mortgage.payments : [];
   if (ps.some(p => p.date < v.setup.startDate)) return { ok: false, error: 'A payment is dated before that start date — edit or delete it first.' };
-  d.mortgage = { ...(d.mortgage || {}), ...v.setup, payments: mortgageRecompute(v.setup.startBalance, ps) };
-  if (d.mortgage.fixedUntil === '') delete d.mortgage.fixedUntil;
-  return { ok: true };
+  const isNew = !d.mortgage, base = isNew ? (() => { const n = mortgageNew(); delete n.lenderCheck; delete n.fixedUntil; return n; })() : d.mortgage;
+  const next = { ...base, ...v.setup, payments: mortgageRecompute(v.setup.startBalance, ps) };
+  if (isNew || next.rateMode === undefined || next.rateMode === 'fixed') { next.rateMode = next.rateMode || 'fixed'; next.fixedRate = v.setup.rate; }   // `rate` is the one current rate: in fixed mode it IS the fixed rate
+  if (next.fixedUntil === '') delete next.fixedUntil;
+  d.mortgage = next; return { ok: true };
 }
 const _mgDup = (ps, date, amount, exceptId) => ps.some(p => p.id !== exceptId && p.date === date && _mgReq(p) === amount);
 // Validates, applies and re-chains; leaves `d` untouched on any error. → { ok, error } | { ok, payment (derived), underpaid, capped, interestDue }
@@ -10898,11 +10946,13 @@ function _mgPlace(d, id, raw, isNew) {
   const ps = Array.isArray(m.payments) ? m.payments : [];
   if (!isNew && !ps.some(p => p.id === id)) return { ok: false, error: 'That payment no longer exists.' };
   if (_mgDup(ps, v.payment.date, v.payment.amount, isNew ? null : id)) return { ok: false, error: 'A payment with the same date and amount is already recorded.' };
-  const rec = { id, date: v.payment.date, paymentAmount: v.payment.amount, annualRate: v.payment.annualRate };
+  const old = isNew ? null : ps.find(p => p.id === id);
+  let fee = v.payment.fee !== undefined ? v.payment.fee : (isNew ? (+m.monthlyFee || 0) : (+(old && old.fee) || 0)); if (!(fee >= 0) || fee >= v.payment.amount) fee = 0;   // a default fee never swallows a small payment
+  const rec = { id, date: v.payment.date, paymentAmount: v.payment.amount, annualRate: v.payment.annualRate, ...(fee > 0 ? { fee } : {}) };
   const next = mortgageRecompute(m.startBalance, isNew ? [...ps, rec] : ps.map(p => p.id === id ? rec : p)), mine = next.find(p => p.id === id);
   if (mine.openingBalance <= 0) return { ok: false, error: 'The mortgage is already fully repaid at that date.' };
   m.payments = next;
-  const r = mortgageApplyPayment(mine.openingBalance, v.payment.amount, v.payment.annualRate);
+  const r = mortgageApplyPayment(mine.openingBalance, v.payment.amount, v.payment.annualRate, fee);
   return { ok: true, payment: mine, underpaid: r.underpaid, capped: r.capped, interestDue: r.interestDue };
 }
 const mortgageAddPayment    = (d, raw, id) => _mgPlace(d, id || uid(), raw, true);
@@ -10924,62 +10974,426 @@ function mergeMortgage(local, remote) {
   });
   const merged = { ...(remote || {}), ...(local || {}), payments: keep };
   if (Number.isFinite(+base.startBalance)) merged.payments = mortgageRecompute(base.startBalance, keep);
-  return merged;
+  merged.rateHistory = _mgMergeHistory(local && local.rateHistory, remote && remote.rateHistory);      // both devices' rate changes (this device wins on a shared date)
+  return migrateMortgage(merged);
 }
+
+// ══════════════════════════════════════════
+// MORTGAGE TERMS & RATE ENGINE — works for a variable loan (index + the bank's margin), a fixed loan, and a loan that is fixed until a date and variable after it.
+// DATA.mortgage = { startDate, startBalance, termMonths (months LEFT at the start date), monthlyFee, rateMode: 'variable'|'fixed'|'mixed', fixedRate, fixedUntil, rateIndex, euriborTerm,
+//   bankMargin (percentage points), rateIndexValue (index level typed by hand; empty = use the live Euribor of the Rate checker), rateHistory:[{ id, from, rate, payment, note }], payments, lenderCheck }.
+// Nothing here is a sample: a new mortgage starts EMPTY (DEFAULT_MORTGAGE). Rates are annual percentages (3.5 = 3.5 %). A logged payment keeps its own rate and fee for good — the timeline and
+// the terms only decide what NEW payments and the PROJECTION use, unless you explicitly press "Apply the timeline to logged payments".
+// ══════════════════════════════════════════
+const MORTGAGE_INDEXES = { 'euribor-3m': 'Euribor 3M', 'euribor-6m': 'Euribor 6M', 'euribor-12m': 'Euribor 12M', sofr: 'SOFR', base: 'Base rate', custom: 'Custom index' };
+const MORTGAGE_MODES = { variable: 'Variable (index + margin)', fixed: 'Fixed', mixed: 'Fixed until a date, then variable' };
+const DEFAULT_MORTGAGE = Object.freeze({ startDate: '', startBalance: 0, termMonths: 0, monthlyFee: 0, rateMode: 'fixed', fixedRate: null, fixedUntil: null, rateIndex: 'euribor-3m', euriborTerm: '3M',
+  bankMargin: 0, rateIndexValue: null, rateHistory: [], payments: [], lenderCheck: null });
+const mortgageNew = over => ({ ...DEFAULT_MORTGAGE, rateHistory: [], payments: [], ...(over || {}) });
+const curSym = () => fmt(0).replace(/[\d.,\s\u00a0\u202f+\-]/g, '') || '€';                       // the symbol the app's own formatter uses
+const _mgIsNum = x => x !== null && x !== undefined && x !== '' && typeof x !== 'boolean' && Number.isFinite(+x);
+const _mgIdxTerm = k => /^euribor-(3|6|12)m$/.test(k) ? k.slice(8).toUpperCase() : null;
+
+// The rate-change timeline, cleaned: real dates, sane numbers, one entry per date, oldest first. Pure; returns copies.
+function _mgCleanHistory(h) {
+  const seen = new Set(), out = [];
+  (Array.isArray(h) ? h : []).forEach(e => {
+    if (!e || typeof e !== 'object' || !_dbRealDate(e.from) || !_mgIsNum(e.rate) || +e.rate < 0 || +e.rate > 100 || seen.has(e.from)) return;
+    seen.add(e.from);
+    out.push({ id: typeof e.id === 'string' && e.id ? e.id : 'rh' + e.from, from: e.from, rate: +e.rate, payment: _mgIsNum(e.payment) && +e.payment > 0 ? _mgR2(+e.payment) : 0, note: typeof e.note === 'string' ? e.note.slice(0, 200) : '' });
+  });
+  return out.sort((a, b) => a.from.localeCompare(b.from));
+}
+const mortgageRateHistory = mg => _mgCleanHistory(mg && mg.rateHistory);
+
+// Brings ANY earlier shape of DATA.mortgage up to the current one. Idempotent, never mutates its input, keeps every payment and the lender check exactly as they were, and keeps the legacy `rate`
+// (older copies of the app still read it). The single rate of an older vault becomes the FIXED rate, so every number stays exactly what it was until you choose another mode.
+function migrateMortgage(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return m;
+  const out = { ...m }, num = (x, d) => _mgIsNum(x) ? +x : d;
+  out.termMonths = Number.isInteger(+m.termMonths) && +m.termMonths > 0 ? +m.termMonths : 0;
+  out.monthlyFee = num(m.monthlyFee, 0) >= 0 ? num(m.monthlyFee, 0) : 0;
+  out.fixedUntil = _dbRealDate(m.fixedUntil) ? m.fixedUntil : null;
+  out.rateMode = MORTGAGE_MODES[m.rateMode] ? m.rateMode : 'fixed';
+  out.fixedRate = num(m.fixedRate, num(m.rate, null));
+  out.rateIndex = MORTGAGE_INDEXES[m.rateIndex] ? m.rateIndex : (/^(3|6|12)M$/.test(m.euriborTerm) ? 'euribor-' + m.euriborTerm.toLowerCase() : 'euribor-3m');
+  out.euriborTerm = _mgIdxTerm(out.rateIndex) || (/^(3|6|12)M$/.test(m.euriborTerm) ? m.euriborTerm : '3M');
+  out.bankMargin = num(m.bankMargin, 0); out.rateIndexValue = num(m.rateIndexValue, null);
+  out.rateHistory = _mgCleanHistory(m.rateHistory);
+  return out;
+}
+
+// ── The maths ──
+// Monthly payment that repays P in n months at an annual nominal rate. Unrounded (callers round to cents).
+function calcAnnuity(P, annualPct, n) {
+  P = +P; n = Math.round(+n); const r = (+annualPct || 0) / 1200;
+  if (!(P > 0) || !(n > 0)) return 0;
+  if (Math.abs(r) < 1e-12) return P / n;
+  return P * r / (1 - Math.pow(1 + r, -n));
+}
+// The exact annual rate behind a real bank debit: the fee is taken off first, then the rate is found by bisection (to 3 decimals).
+// null when no rate can explain the payment: too small to repay P within n months even at 0 %, or one that needs more than 100 %.
+function solveRateFromPayment(P, n, monthlyDebit, monthlyFee = 0) {
+  P = +P; n = Math.round(+n); const net = (+monthlyDebit || 0) - (+monthlyFee || 0);
+  if (!(P > 0) || !(n > 0) || !(net > 0) || !Number.isFinite(net)) return null;
+  if (net * n < P - 0.005) return null;
+  if (Math.abs(net * n - P) < 0.005) return 0;
+  let lo = 0, hi = 100; if (calcAnnuity(P, hi, n) < net) return null;
+  for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (calcAnnuity(P, mid, n) < net) lo = mid; else hi = mid; }
+  return Math.round(((lo + hi) / 2) * 1000) / 1000;
+}
+// The rate in force on a date: the fixed rate (mode fixed, or mixed until fixedUntil), otherwise the latest timeline entry on or before the date, otherwise index + margin.
+// null when none of them is known. (A timeline entry dated before the fixed period ends still counts after it — log resets only.)
+function getMortgageRateOn(mg, isoDate, liveEuribor) {
+  if (!mg || typeof mg !== 'object' || !_dbRealDate(isoDate)) return null;
+  const g = migrateMortgage(mg), fr = _mgIsNum(g.fixedRate) ? +g.fixedRate : null;
+  if (fr !== null && (g.rateMode === 'fixed' || (g.rateMode === 'mixed' && g.fixedUntil && isoDate <= g.fixedUntil))) return fr;
+  const h = g.rateHistory.filter(e => e.from <= isoDate).pop(); if (h) return h.rate;
+  if (_mgIsNum(liveEuribor)) return Math.round((+liveEuribor + g.bankMargin) * 1e4) / 1e4;
+  return null;
+}
+// Dates in whole months. Adding months keeps the day of the month, or the month's last day when it is shorter.
+function mortgageAddMonths(iso, n) {
+  const y = +iso.slice(0, 4), t = +iso.slice(5, 7) - 1 + n, d = +iso.slice(8, 10) || 1, ty = y + Math.floor(t / 12), tm = ((t % 12) + 12) % 12, last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return `${ty}-${String(tm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+const mortgageMonthsBetween = (a, b) => (+b.slice(0, 4) * 12 + +b.slice(5, 7)) - (+a.slice(0, 4) * 12 + +a.slice(5, 7));
+// Months still to pay when a payment falls on `onDate` (the term is counted from the start date; that payment is included). 0 when the term is unknown.
+function mortgageRemainingMonths(m, onDate) {
+  if (!m || !(+m.termMonths > 0) || !_dbRealDate(m.startDate) || !_dbRealDate(onDate)) return 0;
+  return Math.max(0, Math.round(+m.termMonths) - Math.max(0, mortgageMonthsBetween(m.startDate, onDate)));
+}
+// Month-by-month amortisation of what is left. Each month asks getMortgageRateOn for ITS rate, so a fixed → variable switch and every timeline step land in the right month. The monthly payment
+// is recalculated (annuity on the balance and months left) whenever the rate changes — as a bank does at a reset — unless a timeline entry states the real payment; `payment` (the last real debit)
+// is used until the first change. The bank fee is part of the debit but not of interest or principal. The final payment is capped at what is owed.
+// o = { balance, startMonth ('YYYY-MM-DD' of the first payment, or 'YYYY-MM' = the 15th), remainingMonths, liveEuribor?, overrideFixedRate?, payment?, fee?, extra? }
+function projectMortgage(mg, o) {
+  const g = migrateMortgage(mg && typeof mg === 'object' ? mg : {}), r2 = _mgR2; o = o || {};
+  const empty = { rows: [], months: 0, totalInterest: 0, totalPaid: 0, totalFees: 0, phases: [], endDate: null, firstPayment: 0, lastPayment: 0, finalRate: null, assumedRate: false, neverPaysOff: false, balloon: false };
+  const bal0 = r2(+o.balance), n = Math.round(+o.remainingMonths);
+  if (!(bal0 > 0)) return { ...empty, paidOff: true };
+  if (!(n > 0)) return { ...empty, error: 'term' };
+  const startISO = _dbRealDate(o.startMonth) ? o.startMonth : (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(o.startMonth)) ? o.startMonth + '-15' : null); if (!startISO) return { ...empty, error: 'start' };
+  const fee = _mgIsNum(o.fee) && +o.fee >= 0 ? +o.fee : g.monthlyFee, extra = Math.max(0, r2(_mgIsNum(o.extra) ? +o.extra : 0)), stated = _mgIsNum(o.payment) && +o.payment > 0 ? +o.payment : null;
+  const ov = _mgIsNum(o.overrideFixedRate) ? +o.overrideFixedRate : null, hasOv = ov !== null && ov >= 0 && ov <= 100, live = _mgIsNum(o.liveEuribor) ? +o.liveEuribor : undefined;
+  let bal = bal0, i = 0, prevRate = null, prevEntry = null, pay = 0, assumed = false, intT = 0, paidT = 0, feeT = 0, neverPaysOff = false, balloon = false; const rows = [];
+  while (bal > 0.004 && i < 1200) {
+    const date = mortgageAddMonths(startISO, i); let rate, entry = null;
+    if (hasOv) rate = ov;
+    else {
+      const r = getMortgageRateOn(g, date, live);
+      if (r === null) { rate = prevRate !== null ? prevRate : (_mgIsNum(g.rate) ? +g.rate : null); if (rate === null) return { ...empty, error: 'rate' }; assumed = true; } else rate = r;
+      entry = g.rateHistory.filter(e => e.from <= date).pop() || null;
+    }
+    const left = Math.max(1, n - i), newEntry = !!entry && (!prevEntry || entry.id !== prevEntry.id);
+    if (i === 0 || rate !== prevRate || newEntry) {
+      if (i === 0 && stated !== null && !hasOv) pay = Math.max(0, stated - fee);
+      else if (newEntry && entry.payment > 0 && !hasOv) pay = Math.max(0, entry.payment - fee);
+      else pay = calcAnnuity(bal, rate, left);
+      pay = r2(pay);
+    }
+    const net = r2(pay + extra), interest = r2(bal * rate / 1200);
+    if (rate > 0 && net <= interest + 0.004) { neverPaysOff = true; break; }                   // the payment does not even cover the interest
+    let principal = r2(net - interest);
+    if (i + 1 >= n) { balloon = principal < bal - 1; principal = bal; } else if (principal > bal) principal = bal;   // the last contractual month clears whatever is left
+    const debit = r2(interest + principal + fee), closing = r2(bal - principal);
+    rows.push({ date, rate, payment: debit, fee, interest, principal, opening: bal, closing });
+    intT += interest; paidT += debit; feeT += fee; bal = closing; prevRate = rate; prevEntry = entry; i++;
+  }
+  if (bal > 0.004 && !neverPaysOff) neverPaysOff = true;
+  const phases = []; rows.forEach(r => { const p = phases[phases.length - 1]; if (p && p.rate === r.rate) { p.to = r.date; p.months++; } else phases.push({ from: r.date, to: r.date, rate: r.rate, payment: r.payment, months: 1 }); });
+  return { rows, months: rows.length, totalInterest: r2(intT), totalPaid: r2(paidT), totalFees: r2(feeT), phases, endDate: rows.length ? rows[rows.length - 1].date : null, firstPayment: rows.length ? rows[0].payment : 0,
+    lastPayment: rows.length ? rows[rows.length - 1].payment : 0, finalRate: rows.length ? rows[rows.length - 1].rate : null, assumedRate: assumed, neverPaysOff, balloon, startDate: startISO, remainingMonths: n };
+}
+// Where the loan stands now: balance, months left, the rate in force today and the payment the bank has really been debiting (only if the rate has not reset since).
+function mortgageContext(m, live) {
+  const S = mortgageSummary(m); if (!S) return null;
+  const ps = _mgSorted(m), last = ps[ps.length - 1], nextDate = last ? mortgageAddMonths(last.date, 1) : m.startDate, today = ymd();
+  const rateToday = getMortgageRateOn(m, today, live), atNext = getMortgageRateOn(m, nextDate, live);
+  const stated = last ? (atNext === null || Math.abs(atNext - +last.annualRate) < 0.0005 ? +last.paymentAmount : null) : null;
+  return { summary: S, balance: S.balance, nextDate, remaining: mortgageRemainingMonths(m, nextDate), rate: rateToday !== null ? rateToday : (last ? +last.annualRate : S.rate), rateAtNext: atNext, statedPayment: stated, fee: _mgIsNum(m.monthlyFee) ? +m.monthlyFee : 0, live };
+}
+// The current path against a locked fixed rate for the rest of the term → payments, total interest and total paid side by side.
+function mortgageOutlookCompare(m, ctx, altRate) {
+  const common = { balance: ctx.balance, startMonth: ctx.nextDate, remainingMonths: ctx.remaining, liveEuribor: ctx.live, fee: ctx.fee };
+  const cur = projectMortgage(m, { ...common, payment: ctx.statedPayment === null ? undefined : ctx.statedPayment }), alt = _mgIsNum(altRate) ? projectMortgage(m, { ...common, overrideFixedRate: +altRate }) : null;
+  const ok = !!(cur && !cur.error && cur.rows.length && alt && !alt.error && alt.rows.length);
+  return { cur, alt, paymentDiff: ok ? _mgR2(alt.firstPayment - cur.firstPayment) : null, interestSaved: ok ? _mgR2(cur.totalInterest - alt.totalInterest) : null, paidDiff: ok ? _mgR2(cur.totalPaid - alt.totalPaid) : null };
+}
+// What the Rate checker and the Amortisation calculator should start from (null = no mortgage yet → they stay empty).
+function mortgageWidgetValues(m, live) {
+  const c = mortgageContext(m, live); if (!c) return null;
+  return { rate: c.rate, balance: c.balance, months: c.remaining, euriborTerm: /^euribor-/.test(migrateMortgage(m).rateIndex) ? migrateMortgage(m).euriborTerm : null };
+}
+
+// ── Reverse-solving the rate from a real debit ──
+function solveMortgageInputs(o) {
+  const P = _mgNum(o.balance), n = _mgNum(o.months), D = _mgNum(o.debit), F = (o.fee === undefined || o.fee === null || String(o.fee).trim() === '') ? 0 : _mgNum(o.fee);
+  if (!(P > 0)) return { error: 'Enter the outstanding balance first.' };
+  if (!(n >= 1 && Number.isInteger(n))) return { error: 'Enter the remaining term in whole months first.' };
+  if (!(D > 0)) return { error: 'Enter the monthly amount your bank debits.' };
+  if (!(F >= 0) || F >= D) return { error: 'The bank fee must be smaller than the monthly debit.' };
+  const rate = solveRateFromPayment(P, n, D, F);
+  if (rate === null) return { error: (D - F) * n < P ? 'That payment is too small to repay the balance within the term, even at 0 %. Check the balance, the months left, the debit and the fee.' : 'That payment is too high for this balance and term: the rate would be above 100 %.' };
+  return { ok: true, rate, balance: P, months: n, debit: D, fee: F };
+}
+// The same for a date in the tracked loan: the balance before that date's payment and the months left then.
+function mortgageSolveFor(m, o) {
+  if (!m || !_mgIsNum(m.startBalance)) return { error: 'Set the starting balance first.' };
+  if (!_dbRealDate(o && o.date)) return { error: 'Pick the date first.' };
+  if (!(+m.termMonths > 0)) return { error: 'Add the remaining term (months) under “Starting balance” first.' };
+  const months = mortgageRemainingMonths(m, o.date); if (months < 1) return { error: 'The term has already ended on that date.' };
+  const before = _mgSorted(m).filter(p => p.id !== o.excludeId && p.date < o.date), last = before[before.length - 1];
+  return solveMortgageInputs({ balance: last ? +last.closingBalance : +m.startBalance, months, debit: o.debit, fee: o.fee === undefined ? m.monthlyFee : o.fee });
+}
+
+// ── Terms and the rate-change timeline (all write through commit(); nothing is changed on an error) ──
+function validateMortgageTerms(raw) {
+  raw = raw || {}; const mode = raw.rateMode; if (!MORTGAGE_MODES[mode]) return { error: 'Pick Variable, Fixed, or Fixed until a date, then variable.' };
+  const t = { rateMode: mode }, blank = x => x === undefined || x === null || String(x).trim() === '';
+  if (blank(raw.fixedRate)) { if (mode !== 'variable') return { error: 'Enter the fixed rate (% a year).' }; t.fixedRate = null; } else { const n = _mgNum(raw.fixedRate); if (!(n >= 0 && n <= 100)) return { error: 'The fixed rate must be between 0 and 100 %.' }; t.fixedRate = n; }
+  if (blank(raw.fixedUntil)) { if (mode === 'mixed') return { error: 'Pick the date the fixed period ends.' }; t.fixedUntil = null; } else if (_dbRealDate(raw.fixedUntil)) t.fixedUntil = raw.fixedUntil; else return { error: 'Pick a valid date for the end of the fixed period.' };
+  if (!MORTGAGE_INDEXES[raw.rateIndex]) return { error: 'Pick the index your variable rate follows.' }; t.rateIndex = raw.rateIndex; t.euriborTerm = _mgIdxTerm(raw.rateIndex) || '3M';
+  if (blank(raw.bankMargin)) t.bankMargin = 0; else { const n = _mgNum(raw.bankMargin); if (!(n >= -5 && n <= 30)) return { error: 'The bank margin must be between -5 and 30 percentage points.' }; t.bankMargin = n; }
+  if (blank(raw.rateIndexValue)) t.rateIndexValue = null; else { const n = _mgNum(raw.rateIndexValue); if (!(n >= -5 && n <= 100)) return { error: 'The index level must be between -5 and 100 %.' }; t.rateIndexValue = n; }
+  return { ok: true, terms: t };
+}
+function mortgageSetTerms(d, raw) {
+  if (!d.mortgage || !_mgIsNum(d.mortgage.startBalance)) return { ok: false, error: 'Set the starting balance first.' };
+  const v = validateMortgageTerms(raw); if (v.error) return { ok: false, error: v.error };
+  Object.assign(d.mortgage, v.terms); if (v.terms.rateMode === 'fixed' && v.terms.fixedRate !== null) d.mortgage.rate = v.terms.fixedRate; return { ok: true };
+}
+function validateRateEntry(raw, m, exceptId) {
+  const from = raw && raw.from, rate = _mgNum(raw && raw.rate), payRaw = raw && raw.payment, note = String((raw && raw.note) || '').trim();
+  if (!_dbRealDate(from) || +from.slice(0, 4) < 2000 || +from.slice(0, 4) > 2100) return { error: 'Pick the date the new rate applies from.' };
+  if (!(rate >= 0 && rate <= 100)) return { error: 'Enter the annual rate as a percentage between 0 and 100.' };
+  let payment = 0; if (!(payRaw === undefined || payRaw === null || String(payRaw).trim() === '')) { payment = _mgNum(payRaw); if (!(payment >= 0 && payment <= 1e6)) return { error: 'Enter the monthly payment, or leave it empty.' }; }
+  if (note.length > 120) return { error: 'The note is too long (120 characters at most).' };
+  if (mortgageRateHistory(m).some(e => e.from === from && e.id !== exceptId)) return { error: `There is already a rate change on ${from} — edit that one.` };
+  return { ok: true, entry: { from, rate, payment: _mgR2(payment), note } };
+}
+function mortgageAddRate(d, raw, newId) {
+  if (!d.mortgage) return { ok: false, error: 'Set the starting balance first.' };
+  const v = validateRateEntry(raw, d.mortgage); if (v.error) return { ok: false, error: v.error }; const id = newId || 'rh' + uid();
+  d.mortgage.rateHistory = mortgageRateHistory(d.mortgage).concat({ id, ...v.entry }).sort((a, b) => a.from.localeCompare(b.from)); return { ok: true, id };
+}
+function mortgageEditRate(d, id, raw) {
+  if (!d.mortgage || !mortgageRateHistory(d.mortgage).some(e => e.id === id)) return { ok: false, error: 'That rate change no longer exists.' };
+  const v = validateRateEntry(raw, d.mortgage, id); if (v.error) return { ok: false, error: v.error };
+  d.mortgage.rateHistory = mortgageRateHistory(d.mortgage).map(e => e.id === id ? { id, ...v.entry } : e).sort((a, b) => a.from.localeCompare(b.from)); return { ok: true, id };
+}
+function mortgageDeleteRate(d, id) {
+  if (!d.mortgage || !mortgageRateHistory(d.mortgage).some(e => e.id === id)) return { ok: false, error: 'That rate change no longer exists.' };
+  d.mortgage.rateHistory = mortgageRateHistory(d.mortgage).filter(e => e.id !== id); return { ok: true };
+}
+// Explicit only (a button with a confirmation): replaces the recorded rate of each logged payment with the rate the terms / timeline give for its date, then re-chains the balances.
+function mortgageApplyTimelineRates(d, live) {
+  const m = d.mortgage; if (!m || !Array.isArray(m.payments) || !m.payments.length) return { ok: false, error: 'There are no logged payments to update.' };
+  let changed = 0; const next = m.payments.map(p => { const r = getMortgageRateOn(m, p.date, live); if (r === null || Math.abs(r - +p.annualRate) < 1e-9) return p; changed++; return { ...p, annualRate: r }; });
+  if (changed) m.payments = mortgageRecompute(m.startBalance, next); return { ok: true, changed };
+}
+function _mgMergeHistory(a, b) { const ids = new Set(), froms = new Set(), out = []; [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])].forEach(e => { if (!e || typeof e.id !== 'string' || ids.has(e.id) || froms.has(e.from)) return; ids.add(e.id); froms.add(e.from); out.push(e); }); return _mgCleanHistory(out); }
 
 // ── UI ──
 const _mgRate = r => (+r || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' %';
+// ── Mortgage card: render, forms, rate timeline, terms, outlook, and the two widgets that follow it ──
+// The index level for variable rates: typed by hand (rateIndexValue) wins; otherwise the live Euribor of the Rate checker when it is showing the same term. undefined = unknown.
+function mortgageLiveIndex(m) {
+  const g = migrateMortgage(m || {}); if (_mgIsNum(g.rateIndexValue)) return +g.rateIndexValue;
+  if (/^euribor-/.test(g.rateIndex)) { const t = el('rm-term'), v = el('rm-market'); if (t && v && t.value === g.euriborTerm && _mgIsNum(parseFloat(v.value))) return parseFloat(v.value); }
+  return undefined;
+}
+const _mgMonthTxt = iso => iso ? iso.slice(0, 7) : '';
 function renderMortgage() {
+  document.querySelectorAll('#mortgage-card .cur').forEach(e => { e.textContent = curSym(); });
   const box = el('d-mortgage'); if (!box) return;
-  const m = DATA.mortgage, S = mortgageSummary(m), addBtn = el('mg-add-btn');
-  if (addBtn) addBtn.style.display = S ? '' : 'none';
-  if (!S) { renderMortgageOutlook(); box.innerHTML = '<div style="font-size:13px;color:var(--ink3)">Not set up yet. Enter your outstanding balance for the month you want to start tracking (e.g. November 2026) and the current annual rate — payments before that date are not estimated.</div>'; return; }
-  const stat = (l, v, c) => `<div class="stat"><div class="stat-lbl">${l}</div><div class="stat-val${c ? ' ' + c : ''}">${v}</div></div>`;
-  const stats = `<div class="stat-grid" style="margin-bottom:10px">${stat('Starting balance (' + esc(S.startDate || '') + ')', fmt(S.startBalance))}${stat('Outstanding now', fmt(S.balance))}${stat('Principal repaid', fmt(S.principalRepaid))}${stat('Interest paid', fmt(S.interestPaid), 'cr')}${stat('Current rate', _mgRate(S.rate))}</div>`;
+  const m = DATA.mortgage, S = mortgageSummary(m), addBtn = el('mg-add-btn'), rh = el('mg-rate-history');
+  if (addBtn) addBtn.style.display = S ? '' : 'none'; if (rh) rh.style.display = S ? '' : 'none';
+  if (!S) { renderMortgageOutlook(); mortgageWidgetSync(false); box.innerHTML = '<div style="font-size:13px;color:var(--ink3)">Not set up yet. Enter your outstanding balance, the months you have left and your current rate for the month you want to start tracking (or your monthly bank debit, and press Solve %) — payments before that date are not estimated.</div>'; return; }
+  const ctx = mortgageContext(m, mortgageLiveIndex(m)), stat = (l, v, c) => `<div class="stat"><div class="stat-lbl">${l}</div><div class="stat-val${c ? ' ' + c : ''}">${v}</div></div>`;
+  const stats = `<div class="stat-grid" style="margin-bottom:10px">${stat('Starting balance (' + esc(S.startDate || '') + ')', fmt(S.startBalance))}${stat('Outstanding now', fmt(S.balance))}${stat('Principal repaid', fmt(S.principalRepaid))}${stat('Interest paid', fmt(S.interestPaid), 'cr')}${stat('Current rate', _mgRate(ctx ? ctx.rate : S.rate))}${ctx && ctx.remaining > 0 ? stat('Time left', _mgSpan(ctx.remaining)) : ''}</div>`;
   const ps = (m.payments || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const rows = ps.map(p => {
-    const note = p.requestedAmount !== undefined ? ` <span title="You entered ${esc(fmt(p.requestedAmount))}; capped so the balance ends at €0.00" style="color:var(--Am)">capped</span>` : (p.interest > 0 && +p.principal === 0 ? ' <span title="Payment is below the interest due" style="color:var(--Rm)">below interest</span>' : '');
-    return `<tr><td>${esc(p.date)}</td><td>${fmt(p.paymentAmount)}${note}</td><td>${_mgRate(p.annualRate)}</td><td>${fmt(p.interest)}</td><td>${fmt(p.principal)}</td><td>${fmt(p.openingBalance)}</td><td>${fmt(p.closingBalance)}</td>`
+    const note = p.requestedAmount !== undefined ? ` <span title="You entered ${esc(fmt(p.requestedAmount))}; capped so the balance ends at ${esc(fmt(0))}" style="color:var(--Am)">capped</span>` : (p.interest > 0 && +p.principal === 0 ? ' <span title="Payment is below the interest due" style="color:var(--Rm)">below interest</span>' : '');
+    const feeTxt = +p.fee > 0 ? ` <span style="color:var(--ink3)" title="The debit includes a bank fee of ${esc(fmt(p.fee))}; it is not part of interest or principal">(fee ${esc(fmt(p.fee))})</span>` : '';
+    return `<tr><td>${esc(p.date)}</td><td>${fmt(p.paymentAmount)}${feeTxt}${note}</td><td>${_mgRate(p.annualRate)}</td><td>${fmt(p.interest)}</td><td>${fmt(p.principal)}</td><td>${fmt(p.openingBalance)}</td><td>${fmt(p.closingBalance)}</td>`
       + `<td style="white-space:nowrap"><button class="btn xs ghost" data-action="mg-pay-edit" data-id="${esc(p.id)}">Edit</button> <button class="btn xs danger" data-action="mg-pay-del" data-id="${esc(p.id)}">Delete</button></td></tr>`;
   }).join('');
-  const table = ps.length ? `<div class="amort-table-wrap"><table class="amort-tbl"><thead><tr><th>Date</th><th>Payment</th><th>Rate</th><th>Interest</th><th>Principal</th><th>Opening</th><th>Closing</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+  const table = ps.length ? `<div class="amort-table-wrap"><table class="amort-tbl"><thead><tr><th>Date</th><th>Debit</th><th>Rate</th><th>Interest</th><th>Principal</th><th>Opening</th><th>Closing</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
     : '<div style="font-size:13px;color:var(--ink3)">No payments yet — use “+ Add payment”.</div>';
   box.innerHTML = stats + (S.paidOff ? '<div class="banner info" style="margin-bottom:10px">Mortgage fully repaid.</div>' : '') + table;
-  renderMortgageOutlook();
+  renderMortgageRateHistory(); mortgageFillTerms(); renderMortgageOutlook(); mortgageWidgetSync(false);
 }
-function _mgForm(id, on) { const f = el(id); if (f) f.style.display = on ? '' : 'none'; }
 function mortgageSetupOpen() {
-  const m = DATA.mortgage || {}, set = (k, v) => { el('mg-s-' + k).value = v === undefined || v === null ? '' : v; };
-  set('date', m.startDate || '2026-11-01'); set('balance', m.startBalance); set('rate', m.rate); set('fixed', m.fixedUntil);
+  const m = DATA.mortgage || {}, g = DATA.mortgage ? migrateMortgage(DATA.mortgage) : null, set = (k, v) => { el('mg-s-' + k).value = v === undefined || v === null ? '' : v; };
+  set('date', m.startDate || ymd().slice(0, 8) + '01'); set('balance', m.startBalance); set('rate', g ? (g.rateMode === 'fixed' && g.fixedRate !== null ? g.fixedRate : m.rate) : ''); set('fixed', m.fixedUntil);
+  set('term', g && g.termMonths > 0 ? g.termMonths : ''); set('fee', g && g.monthlyFee > 0 ? g.monthlyFee : ''); set('debit', ''); el('mg-s-solve-note').textContent = '';
   el('mg-s-title').textContent = m.startBalance !== undefined ? 'Change starting balance' : 'Start tracking your mortgage';
   _mgForm('mortgage-pay-form', false); _mgForm('mortgage-setup-form', true); el('mg-s-balance').focus();
 }
 function mortgageSetupSave() {
-  const raw = { startDate: el('mg-s-date').value, startBalance: el('mg-s-balance').value, rate: el('mg-s-rate').value, fixedUntil: el('mg-s-fixed').value };
+  const raw = { startDate: el('mg-s-date').value, startBalance: el('mg-s-balance').value, rate: el('mg-s-rate').value, fixedUntil: el('mg-s-fixed').value, termMonths: el('mg-s-term').value, monthlyFee: el('mg-s-fee').value };
   const v = validateMortgageSetup(raw); if (!v.ok) return toast(v.error, 1);
   _mgForm('mortgage-setup-form', false);
   const r = commit('Mortgage start saved', d => mortgageSetStart(d, raw), { touch: ['mortgage'], render: renderMortgage, toast: res => res.ok ? 'Mortgage start saved' : null });
   if (r.result && !r.result.ok) { toast(r.result.error, 1); _mgForm('mortgage-setup-form', true); }
 }
+// The rate a payment on `date` would be logged at: the timeline / terms for that date, else the last known rate.
+function _mgRateForDate(date) { const m = DATA.mortgage, S = mortgageSummary(m); if (!S) return ''; const r = _dbRealDate(date) ? getMortgageRateOn(m, date, mortgageLiveIndex(m)) : null; return r !== null ? r : S.rate; }
 function mortgagePayOpen(id) {
   const m = DATA.mortgage, S = mortgageSummary(m); if (!S) return mortgageSetupOpen();
   const p = id ? (m.payments || []).find(x => x.id === id) : null; if (id && !p) return;
-  const lastP = (m.payments || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).pop();
-  el('mg-id').value = p ? p.id : '';
-  el('mg-date').value = p ? p.date : (ymd() < S.startDate ? S.startDate : ymd());
-  el('mg-amount').value = p ? _mgReq(p) : (lastP ? _mgReq(lastP) : '');
-  el('mg-rate').value = p ? p.annualRate : S.rate;
+  const lastP = (m.payments || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).pop(), date = p ? p.date : (ymd() < S.startDate ? S.startDate : ymd());
+  el('mg-id').value = p ? p.id : ''; el('mg-date').value = date; el('mg-amount').value = p ? _mgReq(p) : (lastP ? _mgReq(lastP) : '');
+  const rate = el('mg-rate'); rate.value = p ? p.annualRate : _mgRateForDate(date); rate.dataset.user = ''; el('mg-fee').value = p ? (+p.fee > 0 ? p.fee : '') : (+m.monthlyFee > 0 ? m.monthlyFee : ''); el('mg-solve-note').textContent = '';
   el('mg-title').textContent = p ? 'Edit payment' : 'Add payment';
   _mgForm('mortgage-setup-form', false); _mgForm('mortgage-pay-form', true); el('mg-amount').focus();
 }
 function mortgagePaySave() {
-  const id = el('mg-id').value, raw = { date: el('mg-date').value, paymentAmount: el('mg-amount').value, annualRate: el('mg-rate').value };
+  const id = el('mg-id').value, raw = { date: el('mg-date').value, paymentAmount: el('mg-amount').value, annualRate: el('mg-rate').value, fee: el('mg-fee').value };
   const v = validateMortgagePayment(raw, DATA.mortgage); if (!v.ok) return toast(v.error, 1);
-  const msg = r => !r.ok ? null : 'Payment ' + (id ? 'updated' : 'added') + (r.capped ? ` — capped at ${fmt(r.payment.paymentAmount)} so the balance ends at €0.00` : r.underpaid ? ` — below the ${fmt(r.interestDue)} interest due, so no principal was repaid` : '');
+  const msg = r => !r.ok ? null : 'Payment ' + (id ? 'updated' : 'added') + (r.capped ? ` — capped at ${fmt(r.payment.paymentAmount)} so the balance ends at ${fmt(0)}` : r.underpaid ? ` — below the ${fmt(r.interestDue)} interest due, so no principal was repaid` : '');
   const r = commit(id ? 'Payment updated' : 'Payment added', d => id ? mortgageEditPayment(d, id, raw) : mortgageAddPayment(d, raw), { touch: ['mortgage'], render: renderMortgage, toast: msg });
   if (r.result && !r.result.ok) return toast(r.result.error, 1);
   _mgForm('mortgage-pay-form', false);
 }
+
+// ── Solve %: the rate behind a real bank debit ──
+function mortgageSolveUi(target) {
+  const note = el(target === 'setup' ? 'mg-s-solve-note' : target === 'rh' ? 'mg-rh-solve-note' : 'mg-solve-note'), out = el(target === 'setup' ? 'mg-s-rate' : target === 'rh' ? 'mg-rh-rate' : 'mg-rate'); if (!note || !out) return;
+  const r = target === 'setup' ? solveMortgageInputs({ balance: el('mg-s-balance').value, months: el('mg-s-term').value, debit: el('mg-s-debit').value, fee: el('mg-s-fee').value })
+    : mortgageSolveFor(DATA.mortgage, { date: el(target === 'rh' ? 'mg-rh-date' : 'mg-date').value, debit: el(target === 'rh' ? 'mg-rh-payment' : 'mg-amount').value, fee: target === 'pay' ? el('mg-fee').value : undefined, excludeId: target === 'pay' ? el('mg-id').value : undefined });
+  if (r.error) { note.textContent = r.error; note.style.color = 'var(--Rm)'; return; }
+  out.value = r.rate; out.dataset.user = '1'; note.style.color = 'var(--Gm)';
+  note.textContent = `Your bank charges about ${r.rate.toFixed(3)} % a year: ${fmt(r.debit)}${r.fee > 0 ? ' debit − ' + fmt(r.fee) + ' fee' : ''} repays ${fmt(r.balance)} in ${r.months} months.`;
+}
+
+// ── Rate changes timeline ──
+function renderMortgageRateHistory() {
+  const box = el('d-mg-rh'); if (!box) return; const h = mortgageRateHistory(DATA.mortgage), di = el('mg-rh-date'); if (di && !di.value) di.value = ymd();
+  box.innerHTML = h.length ? `<div class="amort-table-wrap" style="max-height:none"><table class="amort-tbl"><thead><tr><th>Effective</th><th>Rate</th><th>Payment</th><th style="text-align:left">Note</th><th></th></tr></thead><tbody>${h.map(e =>
+    `<tr><td>${esc(e.from)}</td><td>${_mgRate(e.rate)}</td><td>${e.payment > 0 ? fmt(e.payment) : '–'}</td><td style="text-align:left">${esc(e.note)}</td><td style="white-space:nowrap"><button class="btn xs ghost" data-action="mg-rh-edit" data-id="${esc(e.id)}">Edit</button> <button class="btn xs danger" data-action="mg-rh-del" data-id="${esc(e.id)}">Delete</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<div style="font-size:12px;color:var(--ink3)">No rate changes logged. Add one each time your bank resets the rate; projections and new payments use the rate in force on their date.</div>';
+}
+function mgRhClear() { ['mg-rh-id', 'mg-rh-rate', 'mg-rh-payment', 'mg-rh-note'].forEach(i => { el(i).value = ''; }); el('mg-rh-date').value = ymd(); el('mg-rh-solve-note').textContent = ''; el('mg-rh-save').textContent = 'Add rate change'; }
+function mgRhSave() {
+  const id = el('mg-rh-id').value, raw = { from: el('mg-rh-date').value, rate: el('mg-rh-rate').value, payment: el('mg-rh-payment').value, note: el('mg-rh-note').value };
+  const v = validateRateEntry(raw, DATA.mortgage, id || undefined); if (v.error) return toast(v.error, 1);
+  const r = commit(id ? 'Rate change updated' : 'Rate change added', d => id ? mortgageEditRate(d, id, raw) : mortgageAddRate(d, raw), { touch: ['mortgage'], render: renderMortgage, toast: res => res.ok ? `Rate change ${id ? 'updated' : 'added'}` : null });
+  if (r.result && !r.result.ok) return toast(r.result.error, 1); mgRhClear();
+}
+function mgRhEdit(id) {
+  const e = mortgageRateHistory(DATA.mortgage).find(x => x.id === id); if (!e) return;
+  el('mg-rh-id').value = e.id; el('mg-rh-date').value = e.from; el('mg-rh-rate').value = e.rate; el('mg-rh-payment').value = e.payment > 0 ? e.payment : ''; el('mg-rh-note').value = e.note; el('mg-rh-save').textContent = 'Update rate change'; el('mg-rh-solve-note').textContent = '';
+}
+function mgRhDel(id) {
+  const e = mortgageRateHistory(DATA.mortgage).find(x => x.id === id); if (!e) return;
+  showConfirm(`Delete the rate change from ${e.from}?`, 'Logged payments keep the rate they were recorded with. Projections and new payments will use the rate that was in force before it.', () => commit('Rate change deleted', d => mortgageDeleteRate(d, id), { touch: ['mortgage'], render: renderMortgage }));
+}
+function mgRhApply() {
+  const m = DATA.mortgage, live = mortgageLiveIndex(m), n = ((m && m.payments) || []).filter(p => { const r = getMortgageRateOn(m, p.date, live); return r !== null && Math.abs(r - +p.annualRate) >= 1e-9; }).length;
+  if (!n) return toast('Every logged payment already has the rate the terms and timeline give for its date.');
+  showConfirm('Apply the timeline to logged payments?', `This replaces the recorded rate of ${n} payment${n === 1 ? '' : 's'} with the rate the terms and the timeline give for its date, and recalculates the balances after them. Nothing else changes.`, () => commit('Timeline applied to payments', d => mortgageApplyTimelineRates(d, live), { touch: ['mortgage'], render: renderMortgage, toast: res => res.ok ? `${res.changed} payment${res.changed === 1 ? '' : 's'} updated` : null }));
+}
+
+// ── Terms: rate mode, fixed period, index and the bank's margin ──
+function mgTermsUi() {
+  const mode = el('mg-t-mode').value; el('mg-t-fixedbox').style.display = mode === 'variable' ? 'none' : ''; el('mg-t-varbox').style.display = mode === 'fixed' ? 'none' : '';
+  el('mg-t-until-lbl').textContent = mode === 'mixed' ? 'Fixed until (required)' : 'Fixed period ends (optional reminder)';
+}
+function mortgageFillTerms() {
+  if (!el('mg-t-mode') || !DATA.mortgage) return; const g = migrateMortgage(DATA.mortgage), set = (id, v) => { el(id).value = v === null || v === undefined ? '' : v; };
+  set('mg-t-mode', g.rateMode); set('mg-t-fixed', g.fixedRate); set('mg-t-until', g.fixedUntil); set('mg-t-index', g.rateIndex); set('mg-t-margin', g.bankMargin || ''); set('mg-t-value', g.rateIndexValue); mgTermsUi();
+}
+function mgTermsSave() {
+  const raw = { rateMode: el('mg-t-mode').value, fixedRate: el('mg-t-fixed').value, fixedUntil: el('mg-t-until').value, rateIndex: el('mg-t-index').value, bankMargin: el('mg-t-margin').value, rateIndexValue: el('mg-t-value').value };
+  const v = validateMortgageTerms(raw); if (v.error) return toast(v.error, 1);
+  const r = commit('Mortgage terms saved', d => mortgageSetTerms(d, raw), { touch: ['mortgage'], render: renderMortgage, toast: res => res.ok ? 'Mortgage terms saved' : null }); if (r.result && !r.result.ok) toast(r.result.error, 1);
+}
+
+// ── Outlook: the current path (two phases when the rate resets), a locked fixed rate beside it, extra payments, and the lender check ──
+function renderMortgageOutlook() {
+  const wrap = el('mortgage-outlook'), m = DATA.mortgage, S = mortgageSummary(m); if (wrap) wrap.style.display = S ? '' : 'none'; if (!wrap || !S) return;
+  const line = (t, c) => `<div style="font-size:12px;line-height:1.5;${c ? 'color:' + c : ''}">${t}</div>`, g = migrateMortgage(m), live = mortgageLiveIndex(m), ctx = mortgageContext(m, live), proj = el('d-mortgage-proj'), idx = MORTGAGE_INDEXES[g.rateIndex];
+  const lv = el('mg-t-live'); if (lv) lv.textContent = _mgIsNum(g.rateIndexValue) ? `Using the ${idx} level you typed: ${(+g.rateIndexValue).toFixed(3)} %.` : live !== undefined ? `Using the live ${idx} from the Rate checker: ${live.toFixed(3)} %.` : /^euribor-/.test(g.rateIndex) ? `No ${idx} level yet: press ↻ Fetch Euribor in the Rate checker (same term), or type the level here.` : `Type the current ${idx} level — it is not fetched automatically.`;
+  const altIn = _mgNum(el('mg-alt-rate') ? el('mg-alt-rate').value : ''), alt = altIn >= 0 && altIn <= 100 ? altIn : null, alle = el('d-mortgage-alt');
+  const fixedEnd = g.fixedUntil && _dbRealDate(g.fixedUntil) ? line(`Fixed period ends <b>${esc(g.fixedUntil)}</b> (${(d => d < 0 ? 'ended' : d === 0 ? 'ends today' : 'in ' + d + ' days')(_remDiff(ymd(), g.fixedUntil))}).`, 'var(--ink2)') : '';
+  let C = null;
+  if (!ctx || ctx.remaining <= 0) {
+    const P = mortgageProjection(m);                                              // no term known: the earlier constant-payment projection
+    proj.innerHTML = (!P ? line('Add a payment to project the payoff date.', 'var(--ink3)') : P.paidOff ? line('The mortgage is fully repaid.') : P.neverPaysOff ? line(`At ${fmt(P.payment)} a month and ${_mgRate(P.rate)} the interest alone is ${fmt(P.interestDue)} a month, so the balance would never fall.`, 'var(--Rm)')
+      : line(`At <b>${fmt(P.payment)}</b> a month and ${_mgRate(P.rate)}, the mortgage would be paid off in <b>${esc(P.payoffMonth)}</b> (${_mgSpan(P.months)}), with about ${fmt(P.totalInterest)} interest still to pay.`)) + line('Add the months you have left under “Starting balance” for a projection that follows rate resets.', 'var(--ink3)') + fixedEnd;
+    if (alle) alle.innerHTML = '';
+  } else {
+    C = mortgageOutlookCompare(m, ctx, alt); const c = C.cur;
+    if (c.error === 'rate') proj.innerHTML = line(`No rate is known for ${esc(_mgMonthTxt(ctx.nextDate))}: set the fixed rate, log a rate change, or enter the ${esc(idx)} level and margin.`, 'var(--Rm)');
+    else if (c.neverPaysOff && !c.rows.length) proj.innerHTML = line('At the current payment and rate the interest is not covered, so the balance would never fall.', 'var(--Rm)');
+    else {
+      const ph = c.phases.slice(0, 6).map(p => line(`<b>${esc(_mgMonthTxt(p.from))} → ${esc(_mgMonthTxt(p.to))}</b> · ${_mgRate(p.rate)} · <b>${fmt(p.payment)}</b> a month${p.months > 1 ? ` · ${p.months} payments` : ''}`)).join('') + (c.phases.length > 6 ? line(`… and ${c.phases.length - 6} more rate periods`, 'var(--ink3)') : '');
+      proj.innerHTML = line(`<b>Current path</b> — ${_mgSpan(ctx.remaining)} left, from ${fmt(ctx.balance)}:`, 'var(--ink2)') + ph + line(c.neverPaysOff ? 'It does not clear the balance within 100 years at this payment.' : `Paid off in <b>${esc(_mgMonthTxt(c.endDate))}</b> with about <b>${fmt(c.totalInterest)}</b> interest still to pay${c.totalFees > 0 ? ` and ${fmt(c.totalFees)} in fees` : ''}.`)
+        + (c.assumedRate ? line(`No ${esc(idx)} level is known for the variable months, so the last rate is kept. Enter the level above (or fetch Euribor) for a real estimate.`, 'var(--Am)') : '') + (c.balloon ? line('The stated payments leave a balance at the end of the term; the last payment would have to clear it.', 'var(--Am)') : '') + fixedEnd;
+    }
+    if (alle) {
+      if (alt === null) alle.innerHTML = line('Enter a rate to see what locking it for the rest of the term would change.', 'var(--ink3)');
+      else if (!C.alt || C.alt.error || !C.alt.rows.length || !c.rows.length) alle.innerHTML = line('Cannot compare yet — the current path has no projection.', 'var(--ink3)');
+      else {
+        const a = C.alt, sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n)), col = n => n === 0 ? 'var(--ink2)' : n > 0 ? 'var(--Rm)' : 'var(--Gm)', cr = c.phases.map(p => _mgRate(p.rate)).join(' → ');
+        alle.innerHTML = `<div class="amort-table-wrap" style="max-height:none"><table class="amort-tbl"><thead><tr><th style="text-align:left"></th><th>Current path</th><th>Locked ${_mgRate(alt)}</th><th>Difference</th></tr></thead><tbody>`
+          + `<tr><td style="text-align:left">Monthly payment now</td><td>${fmt(c.firstPayment)}</td><td>${fmt(a.firstPayment)}</td><td style="color:${col(C.paymentDiff)}">${sign(C.paymentDiff)}</td></tr>`
+          + `<tr><td style="text-align:left">Rate</td><td>${esc(cr)}</td><td>${_mgRate(alt)}</td><td></td></tr>`
+          + `<tr><td style="text-align:left">Total interest</td><td>${fmt(c.totalInterest)}</td><td>${fmt(a.totalInterest)}</td><td style="color:${col(-C.interestSaved)}">${sign(-C.interestSaved)}</td></tr>`
+          + `<tr><td style="text-align:left">Total paid</td><td>${fmt(c.totalPaid)}</td><td>${fmt(a.totalPaid)}</td><td style="color:${col(-C.paidDiff)}">${sign(-C.paidDiff)}</td></tr>`
+          + `<tr><td style="text-align:left">Paid off</td><td>${esc(_mgMonthTxt(c.endDate))}</td><td>${esc(_mgMonthTxt(a.endDate))}</td><td></td></tr></tbody></table></div>`
+          + line(C.interestSaved === 0 ? `Locking ${_mgRate(alt)} would cost about the same in interest.` : `Locking <b>${_mgRate(alt)}</b> for the rest of the term would ${C.interestSaved > 0 ? 'save' : 'cost'} about <b>${fmt(Math.abs(C.interestSaved))}</b> in interest and change your monthly payment by <b>${sign(C.paymentDiff)}</b>. It assumes the current path follows today's ${esc(idx)} level and margin.`, C.interestSaved > 0 ? 'var(--Gm)' : C.interestSaved < 0 ? 'var(--Rm)' : 'var(--ink2)');
+      }
+    }
+  }
+  const xin = el('mg-extra'), extra = xin ? _mgNum(xin.value) : NaN, wi = el('d-mortgage-whatif');
+  if (!(extra > 0)) wi.innerHTML = line('Enter an extra monthly amount to see what it would save.', 'var(--ink3)');
+  else if (C && C.cur && C.cur.rows.length && !C.cur.error) {
+    const ex = projectMortgage(m, { balance: ctx.balance, startMonth: ctx.nextDate, remainingMonths: ctx.remaining, liveEuribor: ctx.live, fee: ctx.fee, payment: ctx.statedPayment === null ? undefined : ctx.statedPayment, extra });
+    wi.innerHTML = !ex.rows.length ? line('Cannot compare yet.', 'var(--ink3)') : line(`With <b>${fmt(extra)}</b> extra a month: paid off in <b>${esc(_mgMonthTxt(ex.endDate))}</b> instead of ${esc(_mgMonthTxt(C.cur.endDate))} — <b>${_mgSpan(Math.max(0, C.cur.months - ex.months))} sooner</b> and about <b>${fmt(Math.max(0, C.cur.totalInterest - ex.totalInterest))} less interest</b>.`, 'var(--Gm)');
+  } else { const W = mortgageWhatIf(m, extra);
+    wi.innerHTML = !W ? line('Add a payment first.', 'var(--ink3)') : W.monthsSaved === null ? (W.withExtra.neverPaysOff ? line('Even with that extra the payment would not cover the interest.', 'var(--Rm)') : line(`With ${fmt(extra)} extra a month it would be paid off in <b>${esc(W.withExtra.payoffMonth)}</b>.`))
+      : line(`With <b>${fmt(extra)}</b> extra a month: paid off in <b>${esc(W.withExtra.payoffMonth)}</b> instead of ${esc(W.base.payoffMonth)} — <b>${_mgSpan(W.monthsSaved)} sooner</b> and about <b>${fmt(W.interestSaved)} less interest</b>.`, 'var(--Gm)'); }
+  const ld = el('mg-l-date'); if (ld && !ld.value) ld.value = ymd();
+  const D = mortgageLenderDiff(m), lr = el('d-mortgage-lender');
+  lr.innerHTML = !m.lenderCheck ? '' : !D ? line('The saved lender check cannot be compared (its date is before the start or the data is incomplete).', 'var(--Am)')
+    : D.match ? line(`On ${esc(D.date)} your lender's balance (${fmt(D.lender)}) matches this app's estimate.`, 'var(--Gm)')
+    : line(`On ${esc(D.date)} your lender shows ${fmt(D.lender)}; this app estimates ${fmt(D.app)} — the lender is <b>${fmt(Math.abs(D.diff))} ${D.diff > 0 ? 'higher' : 'lower'}</b>. Daily interest, fees or different payment dates can explain a difference like this.`, 'var(--ink2)');
+}
+
+// ── The Rate checker and the Amortisation calculator start from your mortgage — until you type something else there ──
+function _mgSyncNote(inputId, noteId) {
+  let n = el(noteId); if (n) return n; const inp = el(inputId); if (!inp) return null; const grid = inp.closest('.g2,.g3,.g4') || inp.parentElement;
+  n = document.createElement('div'); n.id = noteId; n.className = 'mg-sync-note'; n.style.cssText = 'font-size:11px;color:var(--ink3);margin:4px 0 8px;line-height:1.5'; grid.insertAdjacentElement('afterend', n); return n;
+}
+function mortgageWidgetSync(force) {
+  const m = DATA && DATA.mortgage, live = m ? mortgageLiveIndex(m) : undefined, v = m ? mortgageWidgetValues(m, live) : null;
+  const set = (id, val) => { const e = el(id); if (!e || (!force && e.dataset.user === '1')) return; e.value = val; };
+  if (v) {
+    set('rm-bank', v.rate.toFixed(3)); set('am-rate', v.rate.toFixed(3)); set('am-principal', Math.round(v.balance)); if (v.months > 0) set('am-years', String(Math.round(v.months / 12 * 100) / 100));
+    const t = el('rm-term'); if (v.euriborTerm && t && (force || t.dataset.user !== '1') && [...t.options].some(o => o.value === v.euriborTerm)) t.value = v.euriborTerm;
+  }
+  const txt = v ? `Filled in from your mortgage: ${fmt(v.balance)} left${v.months > 0 ? `, ${_mgSpan(v.months)}` : ''}, ${_mgRate(v.rate)}. Type different numbers to try a what-if. <button class="btn xs ghost" data-action="mg-widget-reset" style="text-transform:none;letter-spacing:0">↺ Use my mortgage</button>` : 'Set up your mortgage above and these fields fill in from it.';
+  ['rm-bank:rm-sync-note', 'am-principal:am-sync-note'].forEach(p => { const [i, n] = p.split(':'), e = _mgSyncNote(i, n); if (e) e.innerHTML = txt; });
+  try { amCalc(); rmCalc(); } catch (e) { /* the widgets may not be on screen yet */ }
+}
+function mortgageLiveChanged() { try { renderMortgageOutlook(); mortgageWidgetSync(false); } catch (e) { /* the card may not be on screen */ } }
+(function () {
+  const flag = id => { const e = el(id); if (e) ['input', 'change'].forEach(ev => e.addEventListener(ev, () => { e.dataset.user = '1'; })); };
+  ['rm-bank', 'am-principal', 'am-rate', 'am-years', 'rm-term'].forEach(flag);
+  const rate = el('mg-rate'); if (rate) rate.addEventListener('input', () => { rate.dataset.user = '1'; });
+  const rh = el('mg-t-mode'); if (rh) rh.addEventListener('change', mgTermsUi);
+})();
+defineActions({
+  'mg-solve':        t => mortgageSolveUi(t.dataset.target),
+  'mg-pay-date':     () => { const r = el('mg-rate'); if (r && r.dataset.user !== '1') r.value = _mgRateForDate(el('mg-date').value); },
+  'mg-rh-save':      () => mgRhSave(), 'mg-rh-clear': () => mgRhClear(), 'mg-rh-edit': t => mgRhEdit(t.dataset.id), 'mg-rh-del': t => mgRhDel(t.dataset.id), 'mg-rh-apply': () => mgRhApply(),
+  'mg-terms-save':   () => mgTermsSave(), 'mg-alt': () => renderMortgageOutlook(),
+  'mg-widget-reset': () => { ['rm-bank', 'am-principal', 'am-rate', 'am-years', 'rm-term'].forEach(i => { const e = el(i); if (e) e.dataset.user = ''; }); mortgageWidgetSync(true); },
+});
+function _mgForm(id, on) { const f = el(id); if (f) f.style.display = on ? '' : 'none'; }
 function mortgagePayDelete(id) {
   const p = ((DATA.mortgage || {}).payments || []).find(x => x.id === id); if (!p) return;
   showConfirm(`Delete the payment of ${fmt(p.paymentAmount)} on ${p.date}?`, 'Later payments keep their own amounts, dates and rates; only their balances are recalculated.', () => {
@@ -11054,24 +11468,6 @@ function _mortgageReminders(data, today) {
     text: (left < 0 ? `The fixed-rate period ended on ${m.fixedUntil}.` : `The fixed-rate period ends on ${m.fixedUntil}${left === 0 ? '' : `, in ${left} day${left === 1 ? '' : 's'}`}.`) + tail }];
 }
 const _mgSpan = n => `${n >= 12 ? Math.floor(n / 12) + ' y ' : ''}${n % 12 ? (n % 12) + ' m' : ''}`.trim() || '0 m';
-function renderMortgageOutlook() {
-  const wrap = el('mortgage-outlook'), m = DATA.mortgage, S = mortgageSummary(m); if (wrap) wrap.style.display = S ? '' : 'none'; if (!wrap || !S) return;
-  const line = (t, c) => `<div style="font-size:12px;line-height:1.5;${c ? 'color:' + c : ''}">${t}</div>`, P = mortgageProjection(m), proj = el('d-mortgage-proj');
-  const fixed = m.fixedUntil && _dbRealDate(m.fixedUntil) ? line(`Rate fixed until <b>${esc(m.fixedUntil)}</b> (${(d => d < 0 ? 'ended' : d === 0 ? 'ends today' : 'in ' + d + ' days')(_remDiff(ymd(), m.fixedUntil))}).`, 'var(--ink2)') : '';
-  proj.innerHTML = (!P ? line('Add a payment to project the payoff date.', 'var(--ink3)') : P.paidOff ? line('The mortgage is fully repaid.')
-    : P.neverPaysOff ? line(`At ${fmt(P.payment)} a month and ${_mgRate(P.rate)} the interest alone is ${fmt(P.interestDue)} a month, so the balance would never fall.`, 'var(--Rm)')
-    : line(`At <b>${fmt(P.payment)}</b> a month and ${_mgRate(P.rate)}, the mortgage would be paid off in <b>${esc(P.payoffMonth)}</b> (${_mgSpan(P.months)}, ${P.months} payments), with about ${fmt(P.totalInterest)} interest still to pay.`)) + fixed;
-  const xin = el('mg-extra'), extra = xin ? _mgNum(xin.value) : NaN, wi = el('d-mortgage-whatif');
-  if (!(extra > 0)) wi.innerHTML = line('Enter an extra monthly amount to see what it would save.', 'var(--ink3)');
-  else { const W = mortgageWhatIf(m, extra);
-    wi.innerHTML = !W ? line('Add a payment first.', 'var(--ink3)') : W.monthsSaved === null ? (W.withExtra.neverPaysOff ? line('Even with that extra the payment would not cover the interest.', 'var(--Rm)') : line(`With ${fmt(extra)} extra a month it would be paid off in <b>${esc(W.withExtra.payoffMonth)}</b>.`))
-      : line(`With <b>${fmt(extra)}</b> extra a month: paid off in <b>${esc(W.withExtra.payoffMonth)}</b> instead of ${esc(W.base.payoffMonth)} — <b>${_mgSpan(W.monthsSaved)} sooner</b> and about <b>${fmt(W.interestSaved)} less interest</b>.`, 'var(--Gm)'); }
-  const ld = el('mg-l-date'); if (ld && !ld.value) ld.value = ymd();
-  const D = mortgageLenderDiff(m), lr = el('d-mortgage-lender');
-  lr.innerHTML = !m.lenderCheck ? '' : !D ? line('The saved lender check cannot be compared (its date is before the start or the data is incomplete).', 'var(--Am)')
-    : D.match ? line(`On ${esc(D.date)} your lender's balance (${fmt(D.lender)}) matches this app's estimate.`, 'var(--Gm)')
-    : line(`On ${esc(D.date)} your lender shows ${fmt(D.lender)}; this app estimates ${fmt(D.app)} — the lender is <b>${fmt(Math.abs(D.diff))} ${D.diff > 0 ? 'higher' : 'lower'}</b>. Daily interest, fees or different payment dates can explain a difference like this.`, 'var(--ink2)');
-}
 function mortgageLenderSave() {
   const raw = { date: el('mg-l-date').value, balance: el('mg-l-balance').value }, v = validateMortgageLenderCheck(raw, DATA.mortgage); if (!v.ok) return toast(v.error, 1);
   const r = commit('Lender check saved', d => mortgageSetLenderCheck(d, raw), { touch: ['mortgage'], render: renderMortgage, toast: res => res.ok ? 'Lender balance saved' : null });
@@ -11194,7 +11590,7 @@ const HELP = {
     how: ['Stock portfolio: add your holdings. Portfolio allocation and the net worth trajectory are calculated from them.',
       'FIRE calculator and Wealth Trajectory show where your plan leads, based on the numbers you enter.',
       'Debts: add each debt with its balance and rate. The payoff simulation compares how quickly different strategies clear them.',
-      'Mortgage payments: enter your balance and rate for the month you start tracking, then add each payment. Interest is estimated as balance × rate ÷ 12. The Outlook shows your payoff date and what an extra monthly payment would save; type in your lender\'s statement balance to check the estimate.',
+      'Mortgage payments: enter the balance, the months you have left and your rate for the month you start tracking, then add each payment. Not sure of the rate? Type your monthly bank debit and press Solve % — it works out the exact rate. Variable, fixed and fixed-then-variable terms, a timeline of rate changes and the bank fee are supported, and the Outlook follows them month by month, compares a locked fixed rate, and checks your lender\'s statement balance. The Rate checker and the Loan calculator start from your mortgage.',
       'Loan amortisation calculator and Mortgage rate checker are planning tools.'],
     tips: ['Mortgage interest here is an estimate. Your lender may calculate interest daily or add fees, so the real split can differ.'] },
   fuel: { label: 'Fuel', title: 'Fuel', nav: 'fuel',
@@ -13970,7 +14366,7 @@ async function rmFetch(force = false) {
     if (!force && cached && Date.now() - cached.ts < MS_PER_HOUR) {
       if (mktEl) mktEl.value = cached.rate.toFixed(3);
       if (srcEl) srcEl.textContent = cached.source + ' (cached)';
-      rmCalc();
+      rmCalc(); mortgageLiveChanged();
       return;
     }
 
@@ -13995,7 +14391,7 @@ async function rmFetch(force = false) {
       calcOverpayment(); calcRefi(); checkRateAlert();
     }
 
-    rmCalc();
+    rmCalc(); mortgageLiveChanged();
     fetchEuriborHistory(); // non-blocking sparkline
 
     // Background: fetch ECB deposit facility rate — try primary series, then alt
@@ -19177,7 +19573,7 @@ function amortize(P, annualRatePct, years) {
 function amCalc() {
   const P = parseFloat(el('am-principal').value) || 0;
   const rate = parseFloat(el('am-rate').value) || 0;
-  const years = parseInt(el('am-years').value) || 0;
+  const nMonths = Math.round((parseFloat(el('am-years').value) || 0) * 12), years = nMonths / 12;
   const result = amortize(P, rate, years);
 
   if (!result) {
@@ -19187,7 +19583,7 @@ function amCalc() {
   }
   const { monthly: M, totalPaid, totalInt, ratio } = result;
   const r = rate / 100 / 12;
-  const n = years * 12;
+  const n = nMonths;
 
   el('am-monthly').textContent  = fmt(M);
   el('am-total').textContent    = fmt(totalPaid);
@@ -19198,9 +19594,9 @@ function amCalc() {
   const tbody = el('am-body'); if (!tbody) return;
   let balance = P;
   const rows = [];
-  for (let y = 1; y <= years; y++) {
+  for (let y = 1; y <= Math.ceil(n / 12); y++) {
     let yearPrincipal = 0, yearInterest = 0;
-    for (let mo = 0; mo < 12; mo++) {
+    for (let mo = 0; mo < Math.min(12, n - (y - 1) * 12); mo++) {
       const intPmt  = balance * r;
       const prinPmt = Math.min(M - intPmt, balance);
       yearInterest  += intPmt;
@@ -21274,6 +21670,126 @@ function runSmokeTest() {
         clearAiFields(); expect(els.map(x => (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') ? x.value : x.innerHTML).join('|'), '|||', 'all four are empty afterwards');
       } finally { els.forEach((x, i) => { if (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') x.value = keep[i] || ''; else x.innerHTML = keep[i] || ''; }); }
       expect(typeof clearAiFields, 'function', 'the lock calls it'); expect(_disconnectCore.toString().includes('clearAiFields()'), true, 'and Lock really does');
+    });
+    // ── Mortgage: rate terms, reverse solver, projection, timeline, migration ──
+    const MGX = o => ({ startDate: '2026-11-01', startBalance: 100000, termMonths: 120, rateMode: 'variable', fixedRate: null, fixedUntil: null, rateIndex: 'euribor-3m', bankMargin: 1.2, rateHistory: [], payments: [], ...(o || {}) });
+    test('mortgage engine: the annuity, and its inverse — a real bank debit gives back the rate', () => {
+      expectClose(calcAnnuity(200000, 3.5, 300), 1001.2471, 0.001, '€200,000 at 3.5 % over 25 years'); expect(_mgR2(calcAnnuity(200000, 3.5, 300)), 1001.25, 'the bank rounds to the cent');
+      expect(calcAnnuity(12000, 0, 12), 1000, 'no interest: balance ÷ months'); expect([calcAnnuity(0, 3, 12), calcAnnuity(1000, 3, 0), calcAnnuity(-5, 3, 12), calcAnnuity('x', 3, 12)].join(), '0,0,0,0', 'nothing owed or no months → 0');
+      let worst = 0; [[200000, 3.5, 300], [150000, 0.5, 120], [320000, 4.875, 360], [50000, 7.2, 60], [90000, 2.25, 18], [1e6, 1.1, 480], [100000, 12, 240]].forEach(([P, r, n]) => { const s = solveRateFromPayment(P, n, _mgR2(calcAnnuity(P, r, n))); worst = Math.max(worst, Math.abs(s - r)); });
+      expectTrue(worst <= 0.0031, 'with the debit rounded to the cent, the solved rate is within 0.003 points of the true one (worst ' + worst.toFixed(4) + ')');
+      expect(solveRateFromPayment(200000, 300, _mgR2(calcAnnuity(200000, 3.5, 300))), 3.5, 'the textbook case comes back as exactly 3.5');
+      expect(solveRateFromPayment(200000, 300, _mgR2(calcAnnuity(200000, 3.5, 300) + 12.5), 12.5), 3.5, 'a fixed bank fee in the debit is taken off first, so the rate is the same');
+      const r3 = solveRateFromPayment(123456, 217, 777.77); expect(Math.round(r3 * 1000) === r3 * 1000 || Math.abs(Math.round(r3 * 1000) - r3 * 1000) < 1e-9, true, 'to 3 decimals'); expectClose(calcAnnuity(123456, r3, 217), 777.77, 0.05, 'and the rate really produces that payment');
+      expect([solveRateFromPayment(100000, 120, 500), solveRateFromPayment(100000, 120, 0), solveRateFromPayment(100000, 120, -5), solveRateFromPayment(0, 120, 900), solveRateFromPayment(100000, 0, 900), solveRateFromPayment(100000, 120, 900, 900), solveRateFromPayment('x', 120, 900), solveRateFromPayment(1000, 12, 1e9)].map(x => x === null).join(), 'true,true,true,true,true,true,true,true', 'a payment too small to repay it even at 0 %, no payment, a fee as big as the debit, junk, or a rate above 100 % → null');
+      expect(solveRateFromPayment(12000, 12, 1000), 0, 'a payment that repays exactly with no interest → 0 %');
+    });
+    test('mortgage engine: the rate in force on a date — fixed, mixed, or index + margin, with the timeline in between', () => {
+      const h = [{ id: 'a', from: '2026-11-01', rate: 3.1, payment: 0, note: '' }, { id: 'b', from: '2027-05-01', rate: 3.6, payment: 0, note: '' }];
+      expect([getMortgageRateOn(MGX({ rateMode: 'fixed', fixedRate: 3 }), '2030-01-01', 2), getMortgageRateOn(MGX({ rateMode: 'fixed', fixedRate: 3, rateHistory: h }), '2027-06-01', 2)].join(), '3,3', 'fixed: always the fixed rate, whatever the timeline says');
+      const mx = MGX({ rateMode: 'mixed', fixedRate: 3, fixedUntil: '2027-10-31' });
+      expect([getMortgageRateOn(mx, '2026-11-15', 2.5), getMortgageRateOn(mx, '2027-10-31', 2.5), getMortgageRateOn(mx, '2027-11-01', 2.5), getMortgageRateOn(mx, '2030-01-01', 2.5)].join(), '3,3,3.7,3.7', 'mixed: the fixed rate up to and including the last fixed day, then index 2.5 + margin 1.2');
+      expect(getMortgageRateOn(MGX({ rateMode: 'mixed', fixedRate: 3, fixedUntil: '2027-10-31', rateHistory: [{ id: 'c', from: '2027-12-01', rate: 4.1, payment: 0, note: '' }] }), '2027-12-15', 2.5), 4.1, 'after the fixed period a logged reset beats index + margin');
+      const v = MGX({ rateHistory: h });
+      expect([getMortgageRateOn(v, '2026-11-01', 2), getMortgageRateOn(v, '2027-04-30', 2), getMortgageRateOn(v, '2027-05-01', 2), getMortgageRateOn(v, '2031-01-01', 2)].join(), '3.1,3.1,3.6,3.6', 'variable: the latest timeline entry on or before the date');
+      expect([getMortgageRateOn(v, '2026-10-31', 2), getMortgageRateOn(v, '2026-10-31', undefined), getMortgageRateOn(MGX(), '2026-12-01', 2.45), getMortgageRateOn(MGX(), '2026-12-01', -0.5), getMortgageRateOn(MGX(), '2026-12-01')].join(), '3.2,,3.65,0.7,', 'before the first entry: index + margin, or unknown (null) without an index level; floating-point sums are rounded; a negative index works');
+      expect(getMortgageRateOn(MGX({ rateMode: 'fixed', fixedRate: null, rateHistory: h }), '2027-06-01', 2), 3.6, 'a fixed mode with no fixed rate entered falls back to the timeline instead of inventing one');
+      expect([getMortgageRateOn(null, '2026-12-01', 2), getMortgageRateOn(MGX(), 'nope', 2), getMortgageRateOn(MGX(), '2026-02-30', 2), getMortgageRateOn({}, '2026-12-01', 2), getMortgageRateOn({ rate: 3, startBalance: 1 }, '2026-12-01')].join(), ',,,2,3', 'junk dates or mortgages give null; an empty one is the index with margin 0; a one-rate legacy mortgage is that rate');
+      expect(getMortgageRateOn({ startBalance: 1, rate: 3.3 }, '2026-12-01'), 3.3, 'a legacy mortgage (only `rate`) is read as fixed at that rate');
+    });
+    test('mortgage engine: projection month by month — fixed, fixed → variable, timeline steps, stated payments, extra payments', () => {
+      const fx = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 3.6 }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120 });
+      expect([fx.months, fx.rows[0].date, fx.rows[119].date, fx.rows[119].closing, fx.phases.length, fx.firstPayment].join(), '120,2026-11-15,2036-10-15,0,1,' + _mgR2(calcAnnuity(100000, 3.6, 120)), 'fixed: 120 payments, one rate, the balance ends at exactly 0');
+      expectClose(fx.totalPaid - fx.totalInterest, 100000, 0.011, 'everything paid minus the interest is exactly the loan'); expectClose(fx.rows.reduce((s, r) => s + r.principal, 0), 100000, 0.011, 'the principal rows add up to the balance'); expect(fx.rows.every((r, i) => i === 0 || r.opening === fx.rows[i - 1].closing), true, 'each month opens where the last one closed');
+      const mx = MGX({ rateMode: 'mixed', fixedRate: 3, fixedUntil: '2027-10-31', bankMargin: 1 }), p = projectMortgage(mx, { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120, liveEuribor: 2.5 });
+      expect(p.phases.map(x => x.rate + '×' + x.months).join(), '3×12,3.5×108', 'mixed: 12 months fixed at 3 %, then Euribor 2.5 + margin 1 = 3.5 % for the other 108'); expect(p.months + '|' + p.rows[119].closing + '|' + p.assumedRate, '120|0|false', 'the term and the balance still end exactly');
+      const bal12 = p.rows[11].closing; expect(p.rows[12].payment, _mgR2(calcAnnuity(bal12, 3.5, 108)), 'at the reset the payment is recalculated on the balance and the months left'); expect(p.rows[12].payment > p.rows[11].payment, true, 'a higher rate means a higher payment');
+      expect(p.rows[12].date, '2027-11-15', 'the first month after the fixed period is the first on the variable rate');
+      const st = projectMortgage(MGX({ rateMode: 'variable', fee: 0, rateHistory: [{ id: 'a', from: '2026-11-01', rate: 3, payment: 0, note: '' }, { id: 'b', from: '2027-02-01', rate: 4, payment: 900, note: 'reset' }] }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120, fee: 10 });
+      const feb = st.rows.find(r => r.date === '2027-02-15'); expect(feb.rate + '|' + feb.payment + '|' + feb.fee, '4|900|10', 'a timeline entry that states the payment is used as the bank debit, fee included'); expect(st.rows[2].payment, st.rows[0].payment, 'and before it the payment did not change');
+      expect(feb.interest + feb.principal + feb.fee, feb.payment, 'a debit is interest + principal + fee');
+      const ov = projectMortgage(mx, { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120, liveEuribor: 2.5, overrideFixedRate: 3.6 }); expect(ov.totalInterest, fx.totalInterest, 'a locked rate gives exactly the fixed-rate result');
+      const ex = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 3.6 }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120, extra: 300 }); expectTrue(ex.months < fx.months && ex.totalInterest < fx.totalInterest, 'an extra €300 a month ends sooner and costs less interest');
+      const d1 = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 3.6 }), { balance: 100000, startMonth: '2026-01-31', remainingMonths: 4 }); expect(d1.rows.map(r => r.date).join(), '2026-01-31,2026-02-28,2026-03-31,2026-04-30', 'a payment on the 31st lands on the last day of shorter months');
+    });
+    test('mortgage engine: edge cases — unknown rate, payments that do not cover interest, a balloon, nothing left, bad input', () => {
+      expect(projectMortgage(MGX(), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120 }).error, 'rate', 'a variable loan with no timeline, no index level and no rate → "no rate known", not a made-up one');
+      const a = projectMortgage(MGX({ rate: 3 }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120 }); expect(a.assumedRate + '|' + a.months + '|' + a.rows[0].rate, 'true|120|3', 'with only a legacy rate known, it is used and flagged as assumed');
+      const low = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 6 }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 120, payment: 400 }); expect(low.neverPaysOff + '|' + low.rows.length, 'true|0', 'a debit below the monthly interest never pays the loan off');
+      const bal = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 3 }), { balance: 100000, startMonth: '2026-11-15', remainingMonths: 60, payment: 1200 }); expect(bal.balloon + '|' + bal.months + '|' + bal.rows[59].closing, 'true|60|0', 'a stated payment too low for the term leaves a balloon, cleared by the last payment'); expectTrue(bal.lastPayment > bal.firstPayment, 'which is bigger than the others');
+      expect([projectMortgage(MGX(), { balance: 0, startMonth: '2026-11-15', remainingMonths: 120 }).paidOff, projectMortgage(MGX({ rate: 3 }), { balance: 1000, startMonth: '2026-11-15', remainingMonths: 0 }).error, projectMortgage(MGX({ rate: 3 }), { balance: 1000, startMonth: 'nope', remainingMonths: 12 }).error, projectMortgage(MGX({ rate: 3 }), { balance: 1000, startMonth: '2026-11', remainingMonths: 2 }).rows[0].date, projectMortgage(undefined, undefined).paidOff].join(), 'true,term,start,2026-11-15,true', 'nothing owed, no months, no start, a bare month means the 15th, undefined input');
+      const z = projectMortgage(MGX({ rateMode: 'fixed', fixedRate: 0 }), { balance: 12000, startMonth: '2026-11-15', remainingMonths: 12 }); expect(z.totalInterest + '|' + z.firstPayment + '|' + z.months, '0|1000|12', 'a 0 % loan');
+      const m0 = MGX({ rateMode: 'mixed', fixedRate: 3, fixedUntil: '2027-10-31', bankMargin: 1, rateHistory: [{ id: 'a', from: '2027-12-01', rate: 4, payment: 0, note: '' }] }), snap = JSON.stringify(m0); projectMortgage(m0, { balance: 5000, startMonth: '2026-11-15', remainingMonths: 24, liveEuribor: 2 }); expect(JSON.stringify(m0), snap, 'projecting never changes the mortgage');
+    });
+    test('mortgage: the current path against a locked fixed rate, side by side', () => {
+      const m = MGX({ rateMode: 'mixed', fixedRate: 3, fixedUntil: '2027-10-31', bankMargin: 1, startDate: '2026-11-01', startBalance: 100000, termMonths: 120 }); mortgageAddPayment({ mortgage: m }, { date: '2026-11-15', paymentAmount: '965.60', annualRate: '3' }, 'p1');
+      const ctx = mortgageContext(m, 2.5), C = mortgageOutlookCompare(m, ctx, 2.2);
+      expect(ctx.remaining + '|' + ctx.nextDate + '|' + ctx.rateAtNext, '119|2026-12-15|3', 'the next payment is month 2 of 120, with the fixed rate');
+      expect(C.cur.rows.length + '|' + C.alt.rows.length + '|' + C.alt.phases.length, '119|119|1', 'both run to the end of the term, the locked one on a single rate');
+      expectTrue(C.paymentDiff < 0 && C.interestSaved > 0 && C.paidDiff > 0, 'locking 2.2 % while the loan moves to 3.5 % later: a lower payment and interest saved');
+      expectClose(C.interestSaved, C.cur.totalInterest - C.alt.totalInterest, 0.011, 'the saving is the difference of the two totals'); expect(mortgageOutlookCompare(m, ctx, 'x').alt, null, 'no valid alternative rate → no comparison');
+      const same = mortgageOutlookCompare(MGX({ rateMode: 'fixed', fixedRate: 3, startDate: '2026-11-01', startBalance: 100000, termMonths: 120 }), mortgageContext(MGX({ rateMode: 'fixed', fixedRate: 3, startDate: '2026-11-01', startBalance: 100000, termMonths: 120 }), undefined), 3); expectTrue(Math.abs(same.interestSaved) <= 0.011 && Math.abs(same.paymentDiff) <= 0.011, 'locking the rate you already pay changes nothing');
+    });
+    test('mortgage migration: every older shape is brought up to date, nothing is lost, and doing it twice changes nothing', () => {
+      const legacy = { startDate: '2026-11-01', startBalance: 200000, rate: 3.5, fixedUntil: '2031-10-31', lenderCheck: { date: '2026-11-30', balance: 199600 }, payments: [{ id: 'p1', date: '2026-11-15', paymentAmount: 1000, annualRate: 3.5, interest: 583.33, principal: 416.67, openingBalance: 200000, closingBalance: 199583.33 }] };
+      const snap = JSON.stringify(legacy), mig = migrateMortgage(legacy);
+      expect(JSON.stringify(legacy), snap, 'the input is not modified');
+      expect([mig.rateMode, mig.fixedRate, mig.fixedUntil, mig.termMonths, mig.monthlyFee, mig.rateIndex, mig.euriborTerm, mig.bankMargin, mig.rateIndexValue, mig.rateHistory.length, mig.rate].join(), 'fixed,3.5,2031-10-31,0,0,euribor-3m,3M,0,,0,3.5', 'the single old rate becomes the fixed rate (same numbers as before); the new fields get safe defaults; the legacy rate is kept');
+      expect(JSON.stringify(mig.payments) + JSON.stringify(mig.lenderCheck), JSON.stringify(legacy.payments) + JSON.stringify(legacy.lenderCheck), 'payments and the lender check are exactly as they were'); expect(JSON.stringify(migrateMortgage(mig)), JSON.stringify(mig), 'idempotent');
+      expect(getMortgageRateOn(legacy, '2029-01-01', undefined), 3.5, 'the old vault still reads 3.5 % on any date');
+      const ru = { startBalance: 1, euriborTerm: '6M', bankMargin: '1.4', rateIndexValue: '2.1', rateMode: 'mixed', fixedRate: '2.9', fixedUntil: '2027-01-31', termMonths: '240', monthlyFee: '12.5', rateHistory: [{ from: '2027-02-01', rate: '3.3', payment: '700', note: 'x' }, { from: '2027-02-01', rate: 9 }, { from: 'bad', rate: 1 }, null, { from: '2026-12-01', rate: 'x' }] };
+      const m2 = migrateMortgage(ru); expect([m2.rateIndex, m2.euriborTerm, m2.bankMargin, m2.rateIndexValue, m2.rateMode, m2.fixedRate, m2.termMonths, m2.monthlyFee, m2.rateHistory.length, m2.rateHistory[0].rate, m2.rateHistory[0].payment].join(), 'euribor-6m,6M,1.4,2.1,mixed,2.9,240,12.5,1,3.3,700', 'a partly filled one is cleaned: text numbers become numbers, a bad / duplicate-date / non-numeric timeline entry is dropped');
+      expect([null, undefined, 5, 'x', [], true].map(x => migrateMortgage(x)).map(x => x === null || x === undefined || x === 5 || x === 'x' || x === true || (Array.isArray(x) && !x.length)).join(), 'true,true,true,true,true,true', 'junk comes back as it is, never throws');
+      expect(migrateMortgage({ startBalance: 1, rateMode: 'weird', rateIndex: 'nope', termMonths: -5, monthlyFee: -1, bankMargin: 'x' }).rateMode + '|' + migrateMortgage({ startBalance: 1, rateMode: 'weird', rateIndex: 'nope', termMonths: -5, monthlyFee: -1 }).termMonths, 'fixed|0', 'unknown modes and negative numbers fall back to safe values');
+      const fresh = FRESH(); expect('mortgage' in fresh, false, 'a brand-new vault has no mortgage until you set one up'); const old = FRESH(); old.v = 22; old.mortgage = JSON.parse(snap); const loaded = migrate(JSON.parse(JSON.stringify(old)));
+      expect(loaded.mortgage.rateMode + '|' + loaded.mortgage.fixedRate + '|' + loaded.mortgage.payments.length + '|' + loaded.mortgage.lenderCheck.balance, 'fixed|3.5|1|199600', 'migrate() upgrades a loaded vault and keeps its payments and lender check'); expect(migrate(JSON.parse(JSON.stringify(loaded))).mortgage.rateMode, 'fixed', 'and loading it again is harmless');
+      expect(Object.isFrozen(DEFAULT_MORTGAGE) && DEFAULT_MORTGAGE.startBalance === 0 && DEFAULT_MORTGAGE.termMonths === 0 && DEFAULT_MORTGAGE.monthlyFee === 0 && DEFAULT_MORTGAGE.fixedRate === null && DEFAULT_MORTGAGE.startDate === '' && DEFAULT_MORTGAGE.bankMargin === 0 && DEFAULT_MORTGAGE.payments.length === 0 && DEFAULT_MORTGAGE.rateHistory.length === 0, true, 'a new mortgage starts empty: no sample figures, no bank, no rate');
+      const n1 = mortgageNew(), n2 = mortgageNew(); n1.payments.push(1); n1.rateHistory.push(1); expect(n2.payments.length + n2.rateHistory.length + DEFAULT_MORTGAGE.payments.length, 0, 'each new mortgage gets its own lists');
+      expect(curSym(), '€', 'the currency symbol is the one the app\'s own formatter uses');
+    });
+    test('mortgage fee: the bank fee is in the debit but is not interest or principal, and it stays with its payment', () => {
+      const r = mortgageApplyPayment(200000, 1013.75, 3.5, 12.5); expect([r.interest, r.principal, r.fee, r.paymentAmount, r.closingBalance].join(), '583.33,417.92,12.5,1013.75,199582.08', 'debit 1,013.75 = interest 583.33 + principal 417.92 + fee 12.50');
+      expect(mortgageApplyPayment(200000, 1000, 3.5).principal + '|' + mortgageApplyPayment(200000, 1000, 3.5).fee, '416.67|0', 'no fee: unchanged'); expect([mortgageApplyPayment(100, 5, 3, 9).fee, mortgageApplyPayment(100, 5, 3, 9).principal, mortgageApplyPayment(100, 50, 3, -4).fee].join(), '5,0,0', 'a fee above the debit is capped at the debit; a negative fee is 0');
+      const d = { mortgage: MGX({ rateMode: 'fixed', fixedRate: 3, startBalance: 100000, monthlyFee: 10, rate: 3 }) };
+      expect(mortgageAddPayment(d, { date: '2026-11-15', paymentAmount: '965.60', annualRate: '3' }, 'a').ok, true, 'add (the fee defaults to the mortgage\'s monthly fee)'); const a = d.mortgage.payments[0]; expect([a.fee, a.paymentAmount, a.interest, a.principal].join(), '10,965.6,250,705.6', 'stored per payment: debit 965.60 = interest 250 + principal 705.60 + fee 10');
+      d.mortgage.monthlyFee = 99; mortgageAddPayment(d, { date: '2026-12-15', paymentAmount: '965.60', annualRate: '3', fee: '' }, 'b'); expect(d.mortgage.payments[0].fee + '|' + d.mortgage.payments[1].fee, '10|99', 'changing the monthly fee later never rewrites an earlier payment');
+      mortgageAddPayment(d, { date: '2027-01-15', paymentAmount: '965.60', annualRate: '3', fee: '0' }, 'c'); expect('fee' in d.mortgage.payments[2], false, 'an explicit 0 stores no fee field');
+      expect(mortgageEditPayment(d, 'a', { date: '2026-11-15', paymentAmount: '970', annualRate: '3' }).ok && d.mortgage.payments[0].fee, true && 10, 'editing a payment keeps its own fee unless you change it');
+      expect(validateMortgagePayment({ date: '2026-11-15', paymentAmount: '10', annualRate: '3', fee: '10' }, d.mortgage).ok, false, 'a fee as big as the debit is refused'); expect([validateMortgagePayment({ date: '2026-11-15', paymentAmount: '100', annualRate: '3', fee: '-1' }, d.mortgage).ok, validateMortgagePayment({ date: '2026-11-15', paymentAmount: '100', annualRate: '3', fee: 'x' }, d.mortgage).ok].join(), 'false,false', 'a negative or non-numeric fee is refused');
+      const e2 = { mortgage: MGX({ startBalance: 1000 }) }; mortgageAddPayment(e2, { date: '2026-11-15', paymentAmount: '100', annualRate: '3' }, 'z'); expect(Object.keys(e2.mortgage.payments[0]).sort().join(), 'annualRate,closingBalance,date,id,interest,openingBalance,paymentAmount,principal', 'without a fee a payment still has exactly the eight required fields');
+      expect(JSON.stringify(mortgageRecompute(d.mortgage.startBalance, d.mortgage.payments)), JSON.stringify(d.mortgage.payments), 'the stored chain equals a fresh calculation, fees included'); expect(mortgageSummary(d.mortgage).feesPaid, 109, 'the summary adds the fees up (10 + 99)');
+    });
+    test('mortgage terms and rate timeline: validated, sorted, one entry per date, and applied to logged payments only when asked', () => {
+      const d = { mortgage: MGX({ rateMode: 'fixed', fixedRate: 3, rate: 3, startBalance: 100000 }) };
+      const bad = r => !mortgageSetTerms(d, r).ok, ok = { rateMode: 'mixed', fixedRate: '2.9', fixedUntil: '2027-10-31', rateIndex: 'euribor-6m', bankMargin: '1,4', rateIndexValue: '' };
+      expect([bad({ ...ok, rateMode: 'x' }), bad({ ...ok, fixedRate: '' }), bad({ ...ok, fixedRate: '101' }), bad({ ...ok, fixedUntil: '' }), bad({ ...ok, fixedUntil: '2027-02-30' }), bad({ ...ok, rateIndex: 'libor' }), bad({ ...ok, bankMargin: '40' }), bad({ ...ok, rateIndexValue: '500' })].join(), 'true,true,true,true,true,true,true,true', 'each bad value is refused with nothing changed'); expect(d.mortgage.rateMode, 'fixed', 'and the mortgage is untouched');
+      expect(mortgageSetTerms(d, ok).ok, true, 'valid terms save'); expect([d.mortgage.rateMode, d.mortgage.fixedRate, d.mortgage.fixedUntil, d.mortgage.rateIndex, d.mortgage.euriborTerm, d.mortgage.bankMargin, d.mortgage.rateIndexValue].join(), 'mixed,2.9,2027-10-31,euribor-6m,6M,1.4,', 'mode, fixed period, index (and its Euribor term) and margin');
+      expect(mortgageSetTerms(d, { rateMode: 'variable', fixedRate: '', fixedUntil: '', rateIndex: 'sofr', bankMargin: '2', rateIndexValue: '4.3' }).ok && d.mortgage.rateIndex + '|' + d.mortgage.euriborTerm + '|' + d.mortgage.rateIndexValue, true && 'sofr|3M|4.3', 'a variable loan needs no fixed rate; a non-Euribor index is a plain index'); expect(mortgageSetTerms({}, ok).ok, false, 'no mortgage yet → refused');
+      expect(mortgageSetTerms(d, { rateMode: 'fixed', fixedRate: '3.3', rateIndex: 'euribor-3m' }).ok && d.mortgage.rate, true && 3.3, 'in fixed mode the legacy single rate follows the fixed rate');
+      const t = { mortgage: MGX({ startBalance: 100000 }) }; expect(mortgageAddRate(t, { from: '2027-05-01', rate: '3,6', payment: '', note: ' reset ' }, 'b').ok && mortgageAddRate(t, { from: '2026-11-01', rate: '3.1', payment: '950.5', note: 'start' }, 'a').ok, true, 'two entries added');
+      expect(t.mortgage.rateHistory.map(e => e.id + ':' + e.from + ':' + e.rate + ':' + e.payment + ':' + e.note).join(), 'a:2026-11-01:3.1:950.5:start,b:2027-05-01:3.6:0:reset', 'kept oldest first, numbers parsed, text trimmed');
+      expect([mortgageAddRate(t, { from: '2027-05-01', rate: '4' }).ok, mortgageAddRate(t, { from: 'x', rate: '4' }).ok, mortgageAddRate(t, { from: '2027-06-01', rate: '-1' }).ok, mortgageAddRate(t, { from: '2027-06-01', rate: '101' }).ok, mortgageAddRate(t, { from: '2027-06-01', rate: '4', payment: '-5' }).ok, mortgageAddRate(t, { from: '2027-06-01', rate: '4', note: 'x'.repeat(121) }).ok, mortgageAddRate({}, { from: '2027-06-01', rate: '4' }).ok, mortgageAddRate(t, { from: '1999-01-01', rate: '4' }).ok].join(), 'false,false,false,false,false,false,false,false', 'a second entry on the same date, a bad date, a rate outside 0–100, a negative payment, a long note, no mortgage, a date before 2000 → refused');
+      expect(mortgageEditRate(t, 'b', { from: '2027-04-01', rate: '3.7', payment: '', note: 'moved' }).ok && t.mortgage.rateHistory.map(e => e.from + ':' + e.rate).join(), true && '2026-11-01:3.1,2027-04-01:3.7', 'edit moves it and keeps the order'); expect(mortgageEditRate(t, 'b', { from: '2026-11-01', rate: '3' }).ok, false, 'editing onto another entry\'s date is refused'); expect(mortgageEditRate(t, 'ghost', { from: '2028-01-01', rate: '3' }).ok, false, 'an unknown entry');
+      expect(mortgageDeleteRate(t, 'a').ok && t.mortgage.rateHistory.length, true && 1, 'delete'); expect(mortgageDeleteRate(t, 'a').ok, false, 'deleting twice reports it');
+      const L = { mortgage: MGX({ rateMode: 'variable', startBalance: 100000, rateHistory: [{ id: 'a', from: '2026-11-01', rate: 3, payment: 0, note: '' }, { id: 'b', from: '2027-01-01', rate: 4, payment: 0, note: '' }] }) };
+      mortgageAddPayment(L, { date: '2026-12-15', paymentAmount: '1000', annualRate: '3.5' }, 'p1'); mortgageAddPayment(L, { date: '2027-01-15', paymentAmount: '1000', annualRate: '3.5' }, 'p2');
+      const before = JSON.stringify(L.mortgage.payments); mortgageAddRate(L, { from: '2027-02-01', rate: '4.5' }, 'c'); expect(JSON.stringify(L.mortgage.payments), before, 'adding a timeline entry never rewrites a logged payment');
+      const ap = mortgageApplyTimelineRates(L, undefined); expect(ap.ok + '|' + ap.changed + '|' + L.mortgage.payments.map(p => p.annualRate).join(), 'true|2|3,4', 'only on request: each payment takes the rate in force on its date');
+      expect(JSON.stringify(mortgageRecompute(L.mortgage.startBalance, L.mortgage.payments)), JSON.stringify(L.mortgage.payments), 'and the balances are recalculated'); expect(mortgageApplyTimelineRates(L, undefined).changed, 0, 'applying again changes nothing'); expect(mortgageApplyTimelineRates({ mortgage: MGX() }, 1).ok, false, 'with no payments there is nothing to apply');
+    });
+    test('mortgage: Solve % reads the right balance and months, the merge keeps both devices\' timelines, and the widgets start from the mortgage', () => {
+      const d = { mortgage: MGX({ rateMode: 'fixed', fixedRate: 3, rate: 3, startDate: '2026-11-01', startBalance: 100000, termMonths: 120, monthlyFee: 10 }) };
+      const s1 = mortgageSolveFor(d.mortgage, { date: '2026-11-15', debit: String(_mgR2(calcAnnuity(100000, 3.9, 120) + 10)) }); expect(s1.ok + '|' + s1.months + '|' + s1.balance + '|' + s1.fee, 'true|120|100000|10', 'first payment: the whole balance, the whole term, the mortgage\'s fee'); expectClose(s1.rate, 3.9, 0.002, 'and the rate behind that debit');
+      mortgageAddPayment(d, { date: '2026-11-15', paymentAmount: '965.60', annualRate: '3' }, 'p1'); const closing = d.mortgage.payments[0].closingBalance;
+      const s2 = mortgageSolveFor(d.mortgage, { date: '2027-01-20', debit: String(_mgR2(calcAnnuity(closing, 4.1, 118) + 10)) }); expect(s2.ok + '|' + s2.months + '|' + s2.balance, 'true|118|' + closing, 'a later date: the balance after the previous payment and 118 months left'); expectClose(s2.rate, 4.1, 0.002, 'and its rate');
+      const s3 = mortgageSolveFor(d.mortgage, { date: '2026-11-15', debit: String(_mgR2(calcAnnuity(100000, 3.9, 120) + 10)), excludeId: 'p1' }); expect(s3.balance, 100000, 'editing a payment: its own payment is left out of the balance before it');
+      expect([mortgageSolveFor(null, { date: '2026-11-15', debit: '900' }).error !== undefined, mortgageSolveFor(d.mortgage, { date: 'x', debit: '900' }).error !== undefined, mortgageSolveFor({ ...d.mortgage, termMonths: 0 }, { date: '2026-11-15', debit: '900' }).error !== undefined, mortgageSolveFor(d.mortgage, { date: '2040-01-01', debit: '900' }).error !== undefined, mortgageSolveFor(d.mortgage, { date: '2026-11-15', debit: '' }).error !== undefined, mortgageSolveFor(d.mortgage, { date: '2026-11-15', debit: '50' }).error !== undefined].join(), 'true,true,true,true,true,true', 'no mortgage, bad date, unknown term, term over, no debit, a debit too small → a clear error');
+      expect(solveMortgageInputs({ balance: '200000', months: '300', debit: '1001,25', fee: '' }).rate, 3.5, 'the setup form: balance, months and debit (comma decimals) give the rate'); expect([solveMortgageInputs({ balance: '', months: '300', debit: '900' }).error, solveMortgageInputs({ balance: '1000', months: '12.5', debit: '900' }).error, solveMortgageInputs({ balance: '1000', months: '12', debit: '900', fee: '900' }).error].map(x => !!x).join(), 'true,true,true', 'missing balance, a part month, a fee as big as the debit → asked for again');
+      const A = { mortgage: MGX({ startBalance: 1000 }) }, B = { mortgage: MGX({ startBalance: 1000 }) }; mortgageAddRate(A, { from: '2027-01-01', rate: '3' }, 'x1'); mortgageAddRate(B, { from: '2027-01-01', rate: '9' }, 'y1'); mortgageAddRate(B, { from: '2027-06-01', rate: '4' }, 'y2'); mortgageAddRate(B, { from: '2027-09-01', rate: '5' }, 'x1b');
+      const M = mergeMortgage(A.mortgage, B.mortgage); expect(M.rateHistory.map(e => e.id + ':' + e.rate).join(), 'x1:3,y2:4,x1b:5', 'merge: timelines are combined, this device wins on a shared date');
+      expect(mergeMortgage(MGX({ startBalance: 1 }), MGX({ startBalance: 1 })).rateHistory.length, 0, 'nothing to combine → an empty timeline'); expect(mergeMortgage(undefined, undefined), undefined, 'no mortgage anywhere → none');
+      const W = mortgageWidgetValues(d.mortgage, undefined); expect(W.rate + '|' + W.balance + '|' + W.months, '3|' + closing + '|119', 'the widgets start from the live balance, the months left and the rate in force'); expect(mortgageWidgetValues(undefined, 2), null, 'no mortgage → nothing is filled in');
+      expect(mortgageWidgetValues({ ...d.mortgage, rateIndex: 'euribor-6m', euriborTerm: '6M' }, 2).euriborTerm + '|' + mortgageWidgetValues({ ...d.mortgage, rateIndex: 'sofr' }, 2).euriborTerm, '6M|null', 'the Rate checker\'s Euribor term follows an Euribor index only');
     });
     test('goals: recurring contributions — idempotent, entry is the log, undo, skips, clamping, validation', () => {
       let n = 0; const mk = () => `gc${++n}`;
