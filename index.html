@@ -5718,8 +5718,26 @@ function renderDash() {
   renderMonthlyNote(month);
   renderCashLog();
   updateStepStatus();
+  renderDash._day = ymd();   // the day these figures were drawn for (see refreshDashIfDayChanged)
 }
 renderDash._cacheKey = null;
+renderDash._day = null;
+// The Overview's Runway and Safe-to-spend figures depend on TODAY (days left in the month, the trailing 90 days). Nothing redrew it when the day changed, so an app left open
+// overnight, or woken from the background the next morning, kept showing yesterday's numbers until some other action redrew it. Now it is redrawn when the app comes
+// back to the front, and once a minute while open, but only if the day really changed, only on the Overview, and never under a field you are typing in.
+function dashIsStale(drawnDay, today) { return !!drawnDay && drawnDay !== today; }
+function refreshDashIfDayChanged() {
+  try {
+    if (!DATA || VIEW !== 'dash' || !dashIsStale(renderDash._day, ymd())) return false;
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && el('sec-dash')?.contains(ae)) return false;
+    preserveScroll(renderDash); return true;
+  } catch (err) { console.error('Overview day refresh failed:', err); return false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshDashIfDayChanged(); });
+window.addEventListener('pageshow', () => refreshDashIfDayChanged());
+window.addEventListener('focus', () => refreshDashIfDayChanged());
+setInterval(refreshDashIfDayChanged, 60000);
 function dashCacheKey(data) {
   const es = data.entries || [];
   let amt = 0, dt = 0;
@@ -22737,6 +22755,9 @@ function runSmokeTest() {
       expect(document.title, `${APP_NAME} ${APP_VERSION}`, 'page title');
       expect(document.getElementById('app-ver').textContent, APP_VERSION, 'header badge');
       expect(document.getElementById('app-ver-sub').textContent, APP_VERSION, 'header sub-line');
+    });
+    test('overview day refresh: stale only when it was drawn on another day', () => {
+      expectTrue(dashIsStale('2026-12-06', '2026-12-07'), 'a new day'); expectTrue(!dashIsStale('2026-12-06', '2026-12-06'), 'same day'); expectTrue(!dashIsStale(null, '2026-12-06'), 'never drawn: nothing to refresh');
     });
     test('dashCacheKey changes when an entry amount or date is edited (stale dashboard cache)', () => {
       const mk = (amount, date) => ({ entries: [{ id: 'k1', date, amount, type: 'expense' }], accounts: [{ id: 'a1', balance: 100 }], stocks: [], fxAccounts: [] });
