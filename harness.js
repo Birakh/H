@@ -80,12 +80,13 @@ const sandbox = {
   crypto: require('crypto').webcrypto,
   TextEncoder, TextDecoder,
   structuredClone,
-  location: { href: 'http://localhost/', reload(){} },
+  location: { href: 'http://localhost/', search: '', pathname: '/', reload(){} },
   addEventListener(){}, removeEventListener(){}, dispatchEvent(){},
   alert: () => {},
   confirm: () => true,
   prompt: () => null,
   URL,
+  URLSearchParams,
   Blob: class Blob {},
   FileReader: class FileReader {},
 };
@@ -131,3 +132,6 @@ try {
 } catch (e) {
   console.log('runSmokeTest() THREW:', e.stack);
 }
+
+// the app starts timers that would keep Node alive forever
+process.exit(0);

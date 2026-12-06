@@ -47,6 +47,12 @@
       "short_name": "Add Fuel",
       "description": "Log a refuel",
       "url": "./index.html?shortcut=add-fuel"
+    },
+    {
+      "name": "Quick Add",
+      "short_name": "Quick Add",
+      "description": "Add an entry without unlocking (needs quick add turned on)",
+      "url": "./index.html?shortcut=quick-add"
     }
   ]
 }
