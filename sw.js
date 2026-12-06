@@ -2,9 +2,9 @@
 // Network-first, cache-fallback: always try to get the latest version when
 // online (so a bug fix or new feature isn't hidden behind a stale cache), and
 // only fall back to whatever was last cached when there's no connection.
-// The cache name below is a PLACEHOLDER: `node release.js` stamps release/sw.js with a name derived from the content, so it changes exactly
-// when the app changes (and old caches are evicted). Do not edit it by hand.
-const CACHE_NAME = 'vault-finance-3943ba58';
+// The cache name below is stamped for the current index.html; `node release.js`
+// re-stamps it automatically whenever index.html changes. Do not edit it by hand.
+const CACHE_NAME = 'vault-finance-27b94b00';
 const APP_SHELL  = ['./', './index.html', './manifest.webmanifest'];
 // Third-party libraries the app depends on at runtime (currently just the Excel
 // export library). Cached separately from APP_SHELL and best-effort per-file —
@@ -24,16 +24,19 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(names => Promise.all(names.filter(n => n !== CACHE_NAME).map(n => caches.delete(n))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(n => n !== CACHE_NAME).map(n => caches.delete(n)));
+    if (self.registration.navigationPreload) {
+      await self.registration.navigationPreload.disable().catch(() => {});
+    }
+    await self.clients.claim();
+  })());
 });
 
 // Network-first, with two guards:
 //  • only a SUCCESSFUL answer (res.ok) is ever cached — a 404 or 500 from the host must not replace a good cached copy, or be served offline later (the one exception: the pinned CDN
-//    library comes back "opaque" when loaded by a plain <script> tag, so it is cached if it is that exact URL);
+//    library comes back "opaque" if loaded without CORS, so it is cached if it is that exact URL);
 //  • a connection that hangs no longer hangs the app: after NETWORK_TIMEOUT_MS the cached copy is used (a server error 5xx falls back to the cache too; a 4xx is the real answer and is returned).
 const NETWORK_TIMEOUT_MS = 10000;
 function fetchWithTimeout(req, ms) {

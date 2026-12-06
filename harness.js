@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 
 // ---- minimal DOM stubs ----
@@ -19,20 +20,27 @@ function makeEl(id) {
     dataset: {},
     addEventListener(evt, fn){ (listeners[evt] = listeners[evt]||[]).push(fn); },
     removeEventListener(){},
+    dispatchEvent(){ return true; },
     querySelectorAll(){ return []; },
     querySelector(){ return null; },
     appendChild(c){ this._children.push(c); return c; },
+    insertBefore(c){ this._children.unshift(c); return c; },
     remove(){},
     focus(){},
     blur(){},
     click(){},
+    select(){},
     closest(){ return null; },
+    contains(){ return false; },
     getAttribute(){ return null; },
     setAttribute(){},
+    removeAttribute(){},
     get innerHTML(){ return this._innerHTML || ''; },
     set innerHTML(v){ this._innerHTML = v; },
     value: '',
     textContent: '',
+    checked: false,
+    disabled: false,
   };
   return el;
 }
@@ -50,6 +58,7 @@ const documentStub = {
   querySelector(){ return null; },
   querySelectorAll(){ return []; },
   createElement(){ return makeEl('_created'); },
+  createDocumentFragment(){ return makeEl('_frag'); },
   activeElement: null,
   documentElement: { style:{}, dataset:{}, setAttribute(){}, classList: { add(){}, remove(){}, toggle(){} } },
   body: makeEl('body'),
@@ -64,7 +73,18 @@ const localStorageStub = {
   clear(){ _storage = {}; },
 };
 
-const navigatorStub = { serviceWorker: undefined, onLine: true, userAgent: 'node' };
+const navigatorStub = {
+  serviceWorker: undefined,
+  onLine: true,
+  userAgent: 'node',
+  clipboard: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') },
+};
+
+class EventStub {
+  constructor(type, init = {}) { this.type = type; Object.assign(this, init); }
+  preventDefault(){}
+  stopPropagation(){}
+}
 
 const sandbox = {
   console,
@@ -73,6 +93,9 @@ const sandbox = {
   navigator: navigatorStub,
   localStorage: localStorageStub,
   fetch: () => Promise.reject(new Error('network disabled in test harness')),
+  matchMedia: () => ({ matches: false, addEventListener(){}, removeEventListener(){} }),
+  Event: EventStub,
+  CustomEvent: EventStub,
   setTimeout, clearTimeout, setInterval, clearInterval,
   requestAnimationFrame: (fn) => setTimeout(fn, 0),
   atob: (s) => Buffer.from(s, 'base64').toString('binary'),
@@ -94,7 +117,19 @@ sandbox.window = sandbox; // window === global scope, common browser-script assu
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
-const src_html = fs.readFileSync('/mnt/user-data/uploads/index.html', 'utf8');
+const candidates = [
+  process.argv[2],
+  path.join(process.cwd(), 'index.html'),
+  '/mnt/user-data/uploads/index.html',
+  '/mnt/data/index.html',
+].filter(Boolean);
+const targetHtml = candidates.find(p => fs.existsSync(p));
+if (!targetHtml) {
+  console.error('HARNESS ERROR: no index.html found in', candidates);
+  process.exit(1);
+}
+
+const src_html = fs.readFileSync(targetHtml, 'utf8');
 const scriptMatches = [...src_html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 if (scriptMatches.length !== 1) {
   console.log(`WARNING: found ${scriptMatches.length} inline <script> blocks (expected 1) — check for the doubled-document corruption bug before trusting anything else.`);
@@ -102,7 +137,7 @@ if (scriptMatches.length !== 1) {
 const src = scriptMatches[scriptMatches.length - 1][1];
 try {
   vm.runInContext(src, sandbox, { filename: 'app.js' });
-  console.log('SCRIPT LOADED OK');
+  console.log('SCRIPT LOADED OK (' + targetHtml + ')');
 } catch (e) {
   console.log('SCRIPT LOAD ERROR:', e.stack);
   process.exit(1);
