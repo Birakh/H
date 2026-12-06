@@ -10169,7 +10169,8 @@ function renderStocks() {
     const sym      = currencySymbol(s.currency);
     const shares   = fifoTotalShares(s) || s.shares || 1;  // FIFO total, fall back to legacy
     const curPrice = s.currentPrice || 0;
-    const buyPrice = fifoAvgCost(s) || s.avgBuyPrice || 0; // FIFO weighted avg cost
+    const buyPrice = costPerShare(s);   // the adjusted cost price when one is set, else the weighted average of the lots
+    const adjOn = adjCostSet(s), lotAvg = fifoAvgCost(s) || s.avgBuyPrice || 0;
     const close    = s.closePrice;
     const totalNative = shares * curPrice;
     const eur      = toEur(totalNative, s.currency);
@@ -10237,8 +10238,8 @@ function renderStocks() {
             <div class="stock-meta-val">${close ? sym+close.toLocaleString('de-AT',{maximumFractionDigits:4}) : '—'}</div>
           </div>
           <div class="stock-meta-cell">
-            <div class="stock-meta-lbl">Avg buy price</div>
-            <div class="stock-meta-val">${buyPrice > 0 ? sym+buyPrice.toLocaleString('de-AT',{maximumFractionDigits:4}) : '—'}</div>
+            <div class="stock-meta-lbl">${adjOn ? 'Adjusted cost price' : 'Avg buy price'}</div>
+            <div class="stock-meta-val">${buyPrice > 0 ? sym+buyPrice.toLocaleString('de-AT',{maximumFractionDigits:4}) : '—'}${adjOn && lotAvg > 0 ? `<span style="font-size:10px;color:var(--ink3);font-weight:400"> lots avg ${sym}${lotAvg.toLocaleString('de-AT',{maximumFractionDigits:4})}</span>` : ''}</div>
           </div>
           <div class="stock-meta-cell">
             <div class="stock-meta-lbl">Shares</div>
@@ -10271,6 +10272,13 @@ function renderStocks() {
             <label>&nbsp;</label>
             <button class="btn xs success" data-action="stock-log-close" data-id="${esc(s.id)}" title="Save current price as today's session close">Log close</button>
           </div>
+          <div class="stock-input-group">
+            <label title="Optional. Your broker's or the tax office's cost per share. Replaces the average of your lots for cost and P&amp;L. Empty = use the lots.">Adjusted cost price · שער עלות מותאם</label>
+            <input class="stock-price-input" type="number" step="0.0001" value="${adjOn ? +s.adjCost : ''}"
+              placeholder="${lotAvg > 0 ? 'lots avg ' + sym + lotAvg.toLocaleString('de-AT',{maximumFractionDigits:4}) : sym + '0.00'}"
+              data-action-change="stock-adj-cost" data-id="${esc(s.id)}">
+          </div>
+          ${adjOn ? `<div class="stock-input-group"><label>&nbsp;</label><button class="btn xs ghost" data-action="stock-adj-clear" data-id="${esc(s.id)}" title="Go back to the average of your lots">Use lots avg</button></div>` : ''}
         </div>
 
         <!-- FIFO Lot Table -->
@@ -10376,6 +10384,27 @@ function fifoTotalShares(s) {
   return (s.lots||[]).reduce((a,l) => a + l.shares, 0);
 }
 
+// ── Adjusted cost price (שער עלות מותאם): an optional per-share cost you type in, for example the figure your broker or the tax office uses (fees, corporate actions, transfers
+// between brokers). When set it REPLACES the average of the lots for the position's cost, total P&L and the cost basis of future sales. The lots themselves are never changed.
+const adjCostSet = s => !!s && +s.adjCost > 0;
+const costPerShare = s => !s ? 0 : adjCostSet(s) ? +s.adjCost : (fifoAvgCost(s) || s.avgBuyPrice || 0);
+// buying more shares keeps an adjusted cost a true average: old shares at the adjusted price, new shares at what they cost
+function adjCostAfterBuy(adj, oldShares, newShares, buyPrice) {
+  return !(adj > 0) || !(oldShares > 0) ? adj : (oldShares * adj + newShares * buyPrice) / (oldShares + newShares);
+}
+function setAdjCost(stockId, raw) {
+  const s = DATA.stocks.find(x => x.id === stockId); if (!s) return;
+  const txt = String(raw == null ? '' : raw).trim().replace(',', '.');
+  if (txt === '') return clearAdjCost(stockId);
+  const v = parseFloat(txt);
+  if (!(v > 0) || !isFinite(v)) { toast('Enter a price above zero.', 1); return _redrawStocksAndAlloc(); }
+  commit('Adjusted cost price set', d => { d.stocks.find(x => x.id === stockId).adjCost = v; }, { touch: ['stocks'], render: _redrawStocksAndAlloc });
+}
+function clearAdjCost(stockId) {
+  const s = DATA.stocks.find(x => x.id === stockId); if (!s || !adjCostSet(s)) return _redrawStocksAndAlloc();
+  commit('Adjusted cost price removed — back to the average of your lots', d => { delete d.stocks.find(x => x.id === stockId).adjCost; }, { touch: ['stocks'], render: _redrawStocksAndAlloc });
+}
+
 // Add a buy lot to a position.
 function addLot(stockId) {
   const s = DATA.stocks.find(x => x.id === stockId); if (!s) return;
@@ -10389,6 +10418,7 @@ function addLot(stockId) {
   commit(`Lot added · ${shares} sh @ ${ccy} ${buyPrice}`, d => {
     const st = d.stocks.find(x => x.id === stockId);
     if (!st.lots) st.lots = [];
+    if (adjCostSet(st)) st.adjCost = adjCostAfterBuy(+st.adjCost, fifoTotalShares(st), shares, buyPrice);   // keep an adjusted cost an average
     st.lots.push({ id: uid(), date, shares, buyPrice, note });
     st.lots.sort((a,b) => a.date.localeCompare(b.date)); // keep chronological for FIFO
     // Keep derived fields in sync so legacy code still works
@@ -10424,13 +10454,15 @@ function sellLot(stockId) {
       l.shares -= take;
       remaining -= take;
     }
+    // An adjusted cost price, when set, is the cost of every share sold (the lots are still used up oldest first)
+    const _adj = adjCostSet(st) ? +st.adjCost : null; if (_adj) totalCostBasis = sharesToSell * _adj;
     // Remove exhausted lots, keep partial
     st.lots = lots.filter(l => l.shares > 0.00001);
 
     const proceeds   = sharesToSell * sellPrice;
     const realizedPnL = proceeds - totalCostBasis;
     if (!st.realizedPnL) st.realizedPnL = [];
-    st.realizedPnL.push({ id: uid(), date, sharesSold: sharesToSell, sellPrice, proceeds, costBasis: totalCostBasis, pnl: realizedPnL, lots: consumed });
+    st.realizedPnL.push({ id: uid(), date, sharesSold: sharesToSell, sellPrice, proceeds, costBasis: totalCostBasis, pnl: realizedPnL, lots: consumed, ...(_adj ? { adjCost: _adj } : {}) });
 
     // Sync derived fields
     st.shares      = fifoTotalShares(st);
@@ -15423,6 +15455,8 @@ defineActions({
   'stock-price'       : t => updateStockCurrentPrice(t.dataset.id, parseFloat(t.value) || 0),
   'stock-close-price' : t => updateStockClosePrice(t.dataset.id, parseFloat(t.value) || 0),
   'stock-log-close'   : t => logStockClose(t.dataset.id),
+  'stock-adj-cost'    : t => setAdjCost(t.dataset.id, t.value),
+  'stock-adj-clear'   : t => clearAdjCost(t.dataset.id),
   'lot-add'           : t => addLot(t.dataset.stock),
   'lot-sell'          : t => sellLot(t.dataset.stock),
   'lot-delete'        : t => deleteLot(t.dataset.stock, t.dataset.lot),
@@ -20309,6 +20343,15 @@ function runSmokeTest() {
       { id:'l2', date:'2024-06-01', shares:5,  buyPrice:110, note:'' },
     ], realizedPnL:[] };
     test('fifoTotalShares sums all lots', () => expect(fifoTotalShares(stock), 15, 'total shares'));
+    test('adjusted cost price: replaces the lots average when set (and only then); buying more keeps it an average', () => {
+      const lots = { lots: [{ shares: 10, buyPrice: 100 }, { shares: 10, buyPrice: 110 }] };
+      expect(costPerShare(lots), 105, 'no adjusted price: the lots average'); expect(costPerShare({ ...lots, adjCost: 98.5 }), 98.5, 'adjusted price wins');
+      expect(costPerShare({ ...lots, adjCost: 0 }), 105, 'zero is not an adjusted price'); expect(costPerShare({ ...lots, adjCost: 'x' }), 105, 'junk is ignored');
+      expect(costPerShare({ avgBuyPrice: 42 }), 42, 'a legacy position with no lots keeps its single price'); expect(costPerShare(null), 0, 'null is safe');
+      expectTrue(adjCostSet({ adjCost: 1 }) && !adjCostSet({}) && !adjCostSet({ adjCost: -3 }), 'adjCostSet');
+      expectClose(adjCostAfterBuy(98.5, 20, 10, 120), (20 * 98.5 + 10 * 120) / 30, 1e-9, 'weighted by shares');
+      expect(adjCostAfterBuy(0, 20, 10, 120), 0, 'no adjusted price stays unset'); expect(adjCostAfterBuy(98.5, 0, 10, 120), 98.5, 'nothing held yet: unchanged');
+    });
     test('fifoAvgCost computes weighted average', () => expectClose(fifoAvgCost(stock), 103.333, 0.01, 'avg cost'));
 
     DATA.accounts = [{ id:'smoke_a1', name:'Test', bank:'Test', balance:1000 }];
