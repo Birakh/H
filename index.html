@@ -14450,7 +14450,7 @@ async function ecbSdwFetch(series) {
   const startPeriod = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   try {
     return _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?startPeriod=${startPeriod}&format=jsondata`)).json());
-  } catch (e) { throw new Error(`ECB fetch failed (${e.message}) — enter rate manually`); }
+  } catch (e) { throw new Error(`ECB answered: ${e.message}`); }   // the caller adds "— enter manually"
 }
 
 // ── ECB meeting countdown renderer ───────────────────────────────────────────
