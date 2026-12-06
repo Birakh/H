@@ -1261,7 +1261,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
           <div style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
             <input type="text" id="d-income" placeholder="3400 or =hours*rate"
               style="width:185px;font-family:var(--mono);font-size:16px;font-weight:500"
-              data-action-input="dash-income-input" data-action-keydown="dash-income-key">
+              data-action-input="dash-income-input" data-action-change="dash-income-change" data-action-keydown="dash-income-key">
             <div id="d-income-helper" style="font-size:11px;color:var(--ink3);font-family:var(--mono);margin-top:2px;min-height:14px"></div>
             <button class="btn xs primary" data-action="dash-income-save">Save</button>
             <span id="income-saved-lbl" style="font-size:11px;color:var(--Gm);opacity:0;transition:opacity .4s"></span>
@@ -5791,6 +5791,12 @@ function acctActiveIn(acct, month) {
   return !(s && month < s) && !(e && month > e);
 }
 function acctEntriesOutside(acct, entries = DATA.entries) { return acctEntryMonths(acct, entries).filter(m => !acctActiveIn(acct, m)).length; }
+// a heads-up (never a block) when an entry is booked to an account in a month outside that account's first/last month
+function acctOutsideNote(accounts, accountId, date, accountIdTo) {
+  const m = String(date || '').slice(0, 7); if (!_acctMonthRe.test(m)) return '';
+  const names = [accountId, accountIdTo].filter(Boolean).map(id => (accounts || []).find(a => a.id === id)).filter(a => a && !acctActiveIn(a, m)).map(a => a.name);
+  return names.length ? ` — heads-up: ${names.join(' and ')} ${names.length === 1 ? "wasn't" : "weren't"} open in ${fmtAcctMonth(m)}` : '';
+}
 function acctStatusNote(a, now = curMonStr()) {
   const s = normAcctMonth(a.startMonth), e = normAcctMonth(a.endMonth);
   return e && e < now ? 'closed ' + fmtAcctMonth(e) : s && s > now ? 'from ' + fmtAcctMonth(s) : '';
@@ -6958,6 +6964,10 @@ function recurMismatchedEntries(entries, rec) {
   const cur = String(rec && rec.desc || '').trim();
   return !cur ? [] : (entries || []).filter(e => e && e.recurId === rec.id && String(e.desc || '').trim() !== cur);
 }
+function recurMismatchedByName(entries, rec) {
+  const names = new Set(recurMismatchedEntries(entries, rec).map(e => String(e.desc || '').trim().toLowerCase()).filter(Boolean));
+  return !names.size ? [] : (entries || []).filter(e => e && !e.recurId && !e.installmentId && e.type === rec.type && names.has(String(e.desc || '').trim().toLowerCase()));
+}
 // The tick-box under the name field. Two modes: "rename" — the name was just changed and entries still carry the old one (ticked by default); "sync" — the name is
 // unchanged but some linked entries have another name (NOT ticked by default: they could be named on purpose).
 function rmRenameUpdate() {
@@ -6968,8 +6978,8 @@ function rmRenameUpdate() {
       const t = recurRenameTargets(DATA.entries, r, r.desc), n = t.linked.length + t.byName.length;
       if (n) { mode = 'rename'; txt = `Also rename the ${n} existing entr${n === 1 ? 'y' : 'ies'} called "${r.desc}" to "${nw}"` + (t.byName.length ? ` (${t.linked.length} from this recurring item, ${t.byName.length} with the same name)` : ''); }
     } else {
-      const odd = recurMismatchedEntries(DATA.entries, r), n = odd.length;
-      if (n) { mode = 'sync'; txt = `${n} existing entr${n === 1 ? 'y' : 'ies'} from this recurring item ${n === 1 ? 'is' : 'are'} named differently (for example "${odd[0].desc}"). Rename ${n === 1 ? 'it' : 'them'} to "${nw}" too`; }
+      const odd = recurMismatchedEntries(DATA.entries, r), extra = recurMismatchedByName(DATA.entries, r), n = odd.length + extra.length;
+      if (n) { mode = 'sync'; txt = `${n} existing entr${n === 1 ? 'y' : 'ies'} ${n === 1 ? 'is' : 'are'} named differently (for example "${(odd[0] || extra[0]).desc}")` + (extra.length ? `: ${odd.length} from this recurring item, ${extra.length} with the same stray name` : ' and from this recurring item') + `. Rename ${n === 1 ? 'it' : 'them'} to "${nw}" too`; }
     }
   }
   if (!mode) { row.style.display = 'none'; row.dataset.mode = ''; return; }
@@ -6989,7 +6999,7 @@ function saveRecurModal() {
     const t = d.recurring.find(x=>x.id===_editRecurId);
     let renamed = 0;
     if (renameOn) {
-      const hit = rrMode === 'sync' ? recurMismatchedEntries(d.entries, t) : (() => { const tg = recurRenameTargets(d.entries, t, t.desc); return tg.linked.concat(tg.byName); })();
+      const hit = rrMode === 'sync' ? recurMismatchedEntries(d.entries, t).concat(recurMismatchedByName(d.entries, t)) : (() => { const tg = recurRenameTargets(d.entries, t, t.desc); return tg.linked.concat(tg.byName); })();
       hit.forEach(e => { e.desc = desc; renamed++; });
     }
     // Record price history if amount changed
@@ -7451,6 +7461,7 @@ async function addEntry(skipDupCheck = false) {
   const isDividend = type === 'income' && el('ef-is-dividend')?.checked;
   const stockId = isDividend ? el('ef-dividend-stock')?.value : null;
   const acctTo = type==='transfer' ? (el('ef-acct-to').value || null) : null;
+  const _outsideNote = acctOutsideNote(DATA.accounts, acctId, date, acctTo);
   commit('Entry saved', d => {
     const entry = {
       id:uid(), loggedAt:new Date().toISOString(), date, desc, amount, formula, type: entryType,
@@ -7494,7 +7505,7 @@ async function addEntry(skipDupCheck = false) {
       const m = d.grocery.find(g=>!g.bought&&g.name.toLowerCase()===desc.toLowerCase());
       if (m) { m.bought=true; m.boughtDate=date; }
     }
-  }, { touch: ['entries', 'recurring', 'installments', 'grocery'], toast: () => msg });
+  }, { touch: ['entries', 'recurring', 'installments', 'grocery'], toast: () => msg + _outsideNote });
   if (wasRecur) el('ef-recur').checked = false;
   if (wasInst) { el('ef-inst').checked = false; el('inst-form').style.display = 'none'; }
   } // end split else
@@ -10477,14 +10488,15 @@ function sellLot(stockId) {
 function deleteLot(stockId, lotId) {
   showConfirm('Delete lot', 'Remove this purchase lot? This cannot be undone.', () => {
     if (!DATA.stocks.find(x => x.id === stockId)) return;
-    // Silent on purpose (no Undo toast): the dialog above says "cannot be undone", and it asked first.
+    const _adjHeld = adjCostSet(DATA.stocks.find(x => x.id === stockId));
+    // Silent on purpose (no Undo toast): the dialog above says "cannot be undone", and it asked first (but if an adjusted cost price is set, say that it did not change).
     commit('Lot deleted', d => {
       const st = d.stocks.find(x => x.id === stockId);
       st.lots = (st.lots||[]).filter(l => l.id !== lotId);
       st.shares      = fifoTotalShares(st);
       st.avgBuyPrice = fifoAvgCost(st);
       st.nativeValue = st.shares * (st.currentPrice || 0);
-    }, { touch: ['stocks'], toast: null, render: _redrawStocksAndAlloc });
+    }, { touch: ['stocks'], toast: _adjHeld ? () => 'Lot deleted — the adjusted cost price did not change; re-enter it if it should' : null, render: _redrawStocksAndAlloc });
   });
 }
 
@@ -10523,8 +10535,8 @@ function editLotField(stockId, lotId, field, td) {
         st.nativeValue = st.shares * (st.currentPrice || 0);
       }, { touch: ['stocks'], render: redraw,
            toast: field === 'shares'
-             ? `Shares corrected: ${oldVal} → ${val}`
-             : `Buy price corrected: ${fmt(oldVal)} → ${fmt(val)}` });
+             ? `Shares corrected: ${oldVal} → ${val}` + (adjCostSet(s) ? ' (adjusted cost price unchanged)' : '')
+             : `Buy price corrected: ${fmt(oldVal)} → ${fmt(val)}` + (adjCostSet(s) ? ' (adjusted cost price unchanged)' : '') });
     }
     if (!res.changed) redraw();   // the inline editor replaced the cell: always put the normal list back
   };
@@ -15500,6 +15512,7 @@ defineActions({
 // ══════════════════════════════════════════
 defineActions({
   'dash-income-input'    : () => { onIncomeInput(); updateIncomeHelper(); },
+  'dash-income-change'   : () => { if (VIEW === 'dash') preserveScroll(renderDash); },   // you left the field: the tiles that depend on income catch up (typing itself never redraws)
   'dash-income-key'      : (t, ev) => { if (ev.key === 'Enter') saveMonthIncome(); },
   'dash-income-save'     : () => saveMonthIncome(),
   'dash-income-copy'     : () => copyIncomeFromLastMonth(),
@@ -22799,6 +22812,13 @@ function runSmokeTest() {
       expect(document.getElementById('app-ver').textContent, APP_VERSION, 'header badge');
       expect(document.getElementById('app-ver-sub').textContent, APP_VERSION, 'header sub-line');
     });
+    test('entries outside an account\'s months give a heads-up, never an error', () => {
+      const ac = [{ id: 'a', name: 'Old', endMonth: '2025-02' }, { id: 'b', name: 'New', startMonth: '2026-01' }, { id: 'c', name: 'Plain' }];
+      expect(acctOutsideNote(ac, 'a', '2025-02-28'), '', 'last month is inside'); expect(acctOutsideNote(ac, 'a', '2025-03-01'), ' — heads-up: Old wasn\'t open in Mar 2025', 'after the last month');
+      expect(acctOutsideNote(ac, 'c', '2020-01-01'), '', 'no months set'); expect(acctOutsideNote(ac, null, '2025-03-01'), '', 'no account');
+      expect(acctOutsideNote(ac, 'a', '2025-03-01', 'b'), ' — heads-up: Old and New weren\'t open in Mar 2025', 'a transfer between two');
+      expect(acctOutsideNote(ac, 'a', 'bad'), '', 'bad date is ignored');
+    });
     test('overview day refresh: stale only when it was drawn on another day', () => {
       expectTrue(dashIsStale('2026-12-06', '2026-12-07'), 'a new day'); expectTrue(!dashIsStale('2026-12-06', '2026-12-06'), 'same day'); expectTrue(!dashIsStale(null, '2026-12-06'), 'never drawn: nothing to refresh');
     });
@@ -22815,6 +22835,9 @@ function runSmokeTest() {
       const m = recurMismatchedEntries([{ id: 1, desc: 'Mortage', recurId: 'r1' }, { id: 2, desc: ' Mortgage ', recurId: 'r1' }, { id: 3, desc: 'Mortage', recurId: null }, { id: 4, desc: 'x', recurId: 'r2' }], rec);
       expect(m.map(e => e.id).join(), '1', 'only the linked entry with another name');
       expect(recurMismatchedEntries([{ id: 1, desc: 'a', recurId: 'r1' }], { id: 'r1', desc: '' }).length, 0, 'an item with no name matches nothing');
+      const en2 = [{ id: 1, desc: 'Mortage', recurId: 'r1' }, { id: 2, desc: 'mortage', type: 'expense' }, { id: 3, desc: 'Mortage', type: 'income' }, { id: 4, desc: 'Mortage', recurId: 'r2', type: 'expense' }, { id: 5, desc: 'Other', type: 'expense' }];
+      expect(recurMismatchedByName(en2, { id: 'r1', desc: 'Mortgage', type: 'expense' }).map(e => e.id).join(), '2', 'unlinked, same type, carrying a stray name found on a linked entry');
+      expect(recurMismatchedByName([{ id: 2, desc: 'x', type: 'expense' }], { id: 'r1', desc: 'Mortgage', type: 'expense' }).length, 0, 'no stray names, nothing to find');
     });
     test('recurring rename: finds linked entries and same-name unlinked ones of the same type — and nothing else', () => {
       const rec = { id: 'r1', type: 'expense', desc: 'Mortage' };
