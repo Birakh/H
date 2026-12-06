@@ -1044,7 +1044,8 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
       <h3 id="rm-title">Edit recurring entry</h3>
       <div class="g2" style="margin-bottom:10px">
         <div class="fg" style="margin:0"><label>Description</label>
-          <input type="text" id="rm-desc" style="width:100%"></div>
+          <input type="text" id="rm-desc" style="width:100%" data-action-input="sh-recur-desc">
+          <div id="rm-rename-row" style="display:none;margin-top:5px"><label style="display:flex;gap:6px;align-items:flex-start;font-size:11px;color:var(--ink2);text-transform:none;letter-spacing:0;font-weight:400;cursor:pointer"><input type="checkbox" id="rm-rename-past" checked style="width:auto;margin-top:2px"><span id="rm-rename-txt"></span></label></div></div>
         <div class="fg" style="margin:0"><label>Amount (or =formula)</label>
           <input type="text" id="rm-amt" style="font-family:var(--mono);width:100%" data-action-input="sh-recur-preview">
           <div id="rm-prev-amt" style="font-size:11px;color:var(--ink3);margin-top:3px;min-height:16px"></div></div>
@@ -6881,6 +6882,8 @@ function editRecurEntry(id) {
   set('rm-freq', r.freq||'monthly');
   set('rm-day',  recurDay(r));
   set('rm-note', '');
+  const _rr = el('rm-rename-row'); if (_rr) _rr.dataset.mode = '';
+  rmRenameUpdate();
 
   // Show "was X" hint when user types a different amount
   const prevEl = el('rm-prev-amt');
@@ -6919,6 +6922,42 @@ function closeRecurModal() {
   _editRecurId = null;
 }
 
+// Existing entries that carry the old name of a recurring item: the ones linked to it (recurId) whose description is still the old name, plus unlinked entries of the same
+// type with exactly that name (booked by hand, or before entries were linked). Names are compared trimmed and ignoring upper/lower case. Entries linked to ANOTHER
+// recurring item, instalments and entries you already gave a different name are never touched.
+function recurRenameTargets(entries, rec, oldDesc) {
+  const key = String(oldDesc || '').trim().toLowerCase(), linked = [], byName = [];
+  if (!key || !rec) return { linked, byName };
+  (entries || []).forEach(e => {
+    if (!e || String(e.desc || '').trim().toLowerCase() !== key) return;
+    if (e.recurId === rec.id) linked.push(e);
+    else if (!e.recurId && !e.installmentId && e.type === rec.type) byName.push(e);
+  });
+  return { linked, byName };
+}
+// Entries linked to this recurring item whose name is not the item's current name (for example, the item's name was fixed already, but the old entries still carry the typo).
+function recurMismatchedEntries(entries, rec) {
+  const cur = String(rec && rec.desc || '').trim();
+  return !cur ? [] : (entries || []).filter(e => e && e.recurId === rec.id && String(e.desc || '').trim() !== cur);
+}
+// The tick-box under the name field. Two modes: "rename" — the name was just changed and entries still carry the old one (ticked by default); "sync" — the name is
+// unchanged but some linked entries have another name (NOT ticked by default: they could be named on purpose).
+function rmRenameUpdate() {
+  const row = el('rm-rename-row'), cb = el('rm-rename-past'); if (!row || !cb) return;
+  const r = DATA.recurring.find(x => x.id === _editRecurId), nw = (el('rm-desc')?.value || '').trim(); let mode = '', txt = '';
+  if (r && nw) {
+    if (nw !== String(r.desc || '').trim()) {
+      const t = recurRenameTargets(DATA.entries, r, r.desc), n = t.linked.length + t.byName.length;
+      if (n) { mode = 'rename'; txt = `Also rename the ${n} existing entr${n === 1 ? 'y' : 'ies'} called "${r.desc}" to "${nw}"` + (t.byName.length ? ` (${t.linked.length} from this recurring item, ${t.byName.length} with the same name)` : ''); }
+    } else {
+      const odd = recurMismatchedEntries(DATA.entries, r), n = odd.length;
+      if (n) { mode = 'sync'; txt = `${n} existing entr${n === 1 ? 'y' : 'ies'} from this recurring item ${n === 1 ? 'is' : 'are'} named differently (for example "${odd[0].desc}"). Rename ${n === 1 ? 'it' : 'them'} to "${nw}" too`; }
+    }
+  }
+  if (!mode) { row.style.display = 'none'; row.dataset.mode = ''; return; }
+  if (row.dataset.mode !== mode) cb.checked = mode === 'rename';
+  row.dataset.mode = mode; el('rm-rename-txt').textContent = txt; row.style.display = '';
+}
 function saveRecurModal() {
   const r = DATA.recurring.find(r=>r.id===_editRecurId); if (!r) return;
   const amtRaw = el('rm-amt')?.value || '';
@@ -6927,8 +6966,14 @@ function saveRecurModal() {
 
   const note = el('rm-note')?.value?.trim() || '';
   const desc = (el('rm-desc')?.value||'').trim();
+  const rrMode = el('rm-rename-row')?.dataset.mode, renameOn = !!desc && !!rrMode && el('rm-rename-row')?.style.display !== 'none' && !!el('rm-rename-past')?.checked;   // rename the past entries too
   commit(`"${desc}" updated`, d => {
     const t = d.recurring.find(x=>x.id===_editRecurId);
+    let renamed = 0;
+    if (renameOn) {
+      const hit = rrMode === 'sync' ? recurMismatchedEntries(d.entries, t) : (() => { const tg = recurRenameTargets(d.entries, t, t.desc); return tg.linked.concat(tg.byName); })();
+      hit.forEach(e => { e.desc = desc; renamed++; });
+    }
     // Record price history if amount changed
     if (Math.abs(amount - t.amount) > 0.001) {
       if (!t.priceHistory) t.priceHistory = [];
@@ -6950,7 +6995,10 @@ function saveRecurModal() {
     t.freq       = el('rm-freq')?.value || 'monthly';
     t.dayOfMonth = parseInt(el('rm-day')?.value)||1;
     t.accountId  = el('rm-acct')?.value || null;
-  }, { touch: ['recurring'], render: () => { closeRecurModal(); renderRecurList(); } });
+    return renamed;
+  }, { touch: renameOn ? ['recurring', 'entries'] : ['recurring'],
+       toast: n => n ? `"${desc}" updated — ${n} existing entr${n === 1 ? 'y' : 'ies'} renamed` : `"${desc}" updated`,
+       render: () => { closeRecurModal(); renderRecurList(); if (renameOn) render(); } });
 }
 
 function applyPendingRecur() { applyRecurring(curMonth()); }
@@ -15626,6 +15674,7 @@ defineActions({
   'sh-dismiss-budget'     : () => dismissBudgetAlert(),
   'sh-recur-backdrop'     : (t, ev) => { if (ev.target === t) closeRecurModal(); },
   'sh-recur-preview'      : () => rmPreviewAmt(),
+  'sh-recur-desc'         : () => rmRenameUpdate(),
   'sh-recur-close'        : () => closeRecurModal(),
   'sh-recur-save'         : () => saveRecurModal(),
   'sh-receipt-key'        : (t, ev) => { if (ev.key === 'Enter') saveReceipt(); if (ev.key === 'Escape') closeReceipt(); },
@@ -22696,6 +22745,23 @@ function runSmokeTest() {
       expectTrue(dashCacheKey(mk(55, '2026-10-05')) !== base, 'amount edit must change the key');
       expectTrue(dashCacheKey(mk(50, '2026-10-06')) !== base, 'date edit must change the key');
       expectTrue(dashCacheKey({}) === dashCacheKey({}), 'empty data does not throw');
+    });
+    test('recurring rename: entries named differently from their recurring item are found (linked ones only)', () => {
+      const rec = { id: 'r1', desc: 'Mortgage' };
+      const m = recurMismatchedEntries([{ id: 1, desc: 'Mortage', recurId: 'r1' }, { id: 2, desc: ' Mortgage ', recurId: 'r1' }, { id: 3, desc: 'Mortage', recurId: null }, { id: 4, desc: 'x', recurId: 'r2' }], rec);
+      expect(m.map(e => e.id).join(), '1', 'only the linked entry with another name');
+      expect(recurMismatchedEntries([{ id: 1, desc: 'a', recurId: 'r1' }], { id: 'r1', desc: '' }).length, 0, 'an item with no name matches nothing');
+    });
+    test('recurring rename: finds linked entries and same-name unlinked ones of the same type — and nothing else', () => {
+      const rec = { id: 'r1', type: 'expense', desc: 'Mortage' };
+      const en = [{ id: 1, desc: 'Mortage', recurId: 'r1' }, { id: 2, desc: ' mortage ', recurId: 'r1' }, { id: 3, desc: 'Mortage', recurId: null, type: 'expense' },
+        { id: 4, desc: 'Mortage', type: 'income' }, { id: 5, desc: 'Mortage', recurId: 'r2', type: 'expense' }, { id: 6, desc: 'Mortage', installmentId: 'i1', type: 'expense' },
+        { id: 7, desc: 'Mortgage (fixed by hand)', recurId: 'r1' }, { id: 8, desc: '', recurId: 'r1' }];
+      const t = recurRenameTargets(en, rec, 'Mortage');
+      expect(t.linked.map(e => e.id).join(), '1,2', 'linked: old name, trimmed, any case');
+      expect(t.byName.map(e => e.id).join(), '3', 'unlinked: same name and same type only');
+      const none = recurRenameTargets(en, rec, '   '); expect(none.linked.length + none.byName.length, 0, 'an empty name matches nothing');
+      expect(recurRenameTargets(null, rec, 'x').linked.length, 0, 'no entries is safe');
     });
     test('account months: only real YYYY-MM values count, and an old account (no months) is always active', () => {
       expect(normAcctMonth('2024-03'), '2024-03', 'valid'); expect(normAcctMonth('2024-3'), null, 'no padding'); expect(normAcctMonth('2024-13'), null, 'month 13');
