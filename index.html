@@ -14392,9 +14392,38 @@ const RM_SERIES = {
 // DFR: business-day series; also try the monthly aggregate as fallback
 const ECB_DFR_SERIES     = 'FM/B.U2.EUR.4F.KR.DFR.LEV';
 const ECB_DFR_SERIES_ALT = 'FM/M.U2.EUR.4F.KR.DFR.LEV';
-// sdw-wsrest is the stable legacy endpoint; data-api is the newer one
-const ECB_BASE_NEW = 'https://sdw-wsrest.ecb.europa.eu/service/data';
-const ECB_BASE_OLD = 'https://data-api.ecb.europa.eu/service/data';
+// The ECB's old SDW host (sdw-wsrest.ecb.europa.eu) stopped redirecting to the Data Portal on 1 Oct 2025, so only the Data Portal API is used.
+// Its first answer after a quiet spell can be slow or a 504 (the ECB documents this): hence the longer wait and the one retry in _ecbFetch.
+const ECB_BASE = 'https://data-api.ecb.europa.eu/service/data';
+// The daily series is the one the ECB's Data Portal keeps current; the business-week series above stays as a second opinion (the newer observation wins).
+const ECB_DFR_SERIES_DAILY = 'FM/D.U2.EUR.4F.KR.DFR.LEV';
+let   _rmEcbAsOf = null;   // date of the observation behind the deposit rate shown
+async function _ecbFetch(url, ms = 10000) {
+  for (let attempt = 0; ; attempt++) {
+    const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal });
+      if (r.ok) return r;
+      if (r.status >= 500 && attempt === 0) { await new Promise(res => setTimeout(res, 700)); continue; }   // a cold server: ask once more
+      throw new Error(`HTTP ${r.status}`);
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error('no answer in time');
+      if (e && e.name === 'TypeError' && attempt === 0) { await new Promise(res => setTimeout(res, 700)); continue; }   // a dropped connection: once more
+      throw e;
+    } finally { clearTimeout(tid); }
+  }
+}
+// The newest observation of an SDMX-JSON answer (1.0, or 2.0 wrapped in data{}): { value, period }
+function _ecbLatest(j) {
+  const root = j?.data ?? j, seriesMap = root?.dataSets?.[0]?.series;
+  if (!seriesMap) throw new Error('SDMX: no dataSets.series');
+  const obs = Object.values(seriesMap)[0]?.observations;
+  if (!obs || !Object.keys(obs).length) throw new Error('SDMX: empty observations');
+  const latestKey = Object.keys(obs).sort((a, b) => +b - +a)[0], val = obs[latestKey]?.[0];
+  if (val == null || isNaN(+val)) throw new Error('SDMX: null/NaN value');
+  const allPeriods = (root?.structure ?? j?.structure)?.dimensions?.observation?.[0]?.values ?? [];   // sliced to the returned observations: the last one is the newest
+  return { value: +val, period: allPeriods.length ? allPeriods[allPeriods.length - 1]?.id : null };
+}
 
 const _rmCache   = {};   // { '3M': { rate, source, ts } }
 let   _rmEcbRate = null;
@@ -14406,68 +14435,22 @@ let   _rmEcbRate = null;
 // Simple fetch for the ECB Deposit Facility Rate — uses lastNObservations=1
 // (business-day series doesn't work well with startPeriod filtering)
 async function ecbDfrFetch() {
-  const tryEndpoint = async (base) => {
-    const ctrl = new AbortController();
-    const tid  = setTimeout(() => ctrl.abort(), 5000);
-    try {
-      const url = `${base}/${ECB_DFR_SERIES}?lastNObservations=1&format=jsondata`;
-      const r   = await fetch(url, { signal: ctrl.signal });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j   = await r.json();
-      const root = j?.data ?? j;
-      const obs  = Object.values(root?.dataSets?.[0]?.series ?? {})[0]?.observations;
-      if (!obs || !Object.keys(obs).length) throw new Error('no observations');
-      const latestKey = Object.keys(obs).sort((a, b) => +b - +a)[0];
-      const val = obs[latestKey]?.[0];
-      if (val == null || isNaN(+val)) throw new Error('null value');
-      return +val;
-    } finally { clearTimeout(tid); }
-  };
-  return Promise.any([
-    tryEndpoint(ECB_BASE_NEW),
-    tryEndpoint(ECB_BASE_OLD),
-  ]);
+  const one = async series => _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=1&format=jsondata`)).json());
+  const res = await Promise.allSettled([one(ECB_DFR_SERIES_DAILY), one(ECB_DFR_SERIES)]);
+  const ok = res.filter(x => x.status === 'fulfilled').map(x => x.value);
+  if (!ok.length) throw res[0].reason;
+  ok.sort((x, y) => String(y.period || '').localeCompare(String(x.period || '')));   // the series with the newest observation wins
+  _rmEcbAsOf = ok[0].period || null;
+  return ok[0].value;
 }
 
 async function ecbSdwFetch(series) {
-  // Use startPeriod 4 months back — avoids lastNObservations quirks with HSTA lag.
-  // Returns a small slice; we take the numerically highest obs key = most recent.
-  const startPeriod = (() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 4);
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-  })();
-
-  const tryEndpoint = async (base) => {
-    const ctrl = new AbortController();
-    const tid  = setTimeout(() => ctrl.abort(), 5000);
-    try {
-      const url = `${base}/${series}?startPeriod=${startPeriod}&format=jsondata`;
-      const r   = await fetch(url, { signal: ctrl.signal });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j   = await r.json();
-      const root      = j?.data ?? j;
-      const seriesMap = root?.dataSets?.[0]?.series;
-      if (!seriesMap) throw new Error('SDMX: no dataSets.series');
-      const obs = Object.values(seriesMap)[0]?.observations;
-      if (!obs || !Object.keys(obs).length) throw new Error('SDMX: empty observations');
-      // Highest integer key = most recent period index in the full unfiltered series
-      const latestKey = Object.keys(obs).sort((a, b) => +b - +a)[0];
-      const val = obs[latestKey]?.[0];
-      if (val == null || isNaN(+val)) throw new Error('SDMX: null/NaN value');
-      // Period labels: the periods array is filtered to match returned obs keys,
-      // so we must find the entry whose position matches latestKey
-      const allPeriods = (root?.structure ?? j?.structure)?.dimensions?.observation?.[0]?.values ?? [];
-      // allPeriods may be full or sliced; take the last one (matches highest obs key)
-      const period = allPeriods.length ? allPeriods[allPeriods.length - 1]?.id : null;
-      return { value: +val, period };
-    } finally { clearTimeout(tid); }
-  };
-
-  return Promise.any([
-    tryEndpoint(ECB_BASE_NEW),
-    tryEndpoint(ECB_BASE_OLD),
-  ]).catch(() => { throw new Error('ECB fetch timed out — enter rate manually'); });
+  // startPeriod 4 months back: a small slice, the highest observation key is the most recent month.
+  const d = new Date(); d.setMonth(d.getMonth() - 4);
+  const startPeriod = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  try {
+    return _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?startPeriod=${startPeriod}&format=jsondata`)).json());
+  } catch (e) { throw new Error(`ECB fetch failed (${e.message}) — enter rate manually`); }
 }
 
 // ── ECB meeting countdown renderer ───────────────────────────────────────────
@@ -14518,6 +14501,7 @@ function rmRenderEcb() {
   // ECB deposit facility rate display
   if (rateEl) {
     rateEl.textContent = _rmEcbRate != null ? `${_rmEcbRate.toFixed(2)}%` : '—';
+    rateEl.title = _rmEcbRate != null && _rmEcbAsOf ? `ECB deposit facility rate, latest observation ${_rmEcbAsOf}` : '';
     rateEl.className   = 'stat-val' + (_rmEcbRate != null ? ' cb' : '');
   }
 }
@@ -14533,7 +14517,7 @@ async function rmFetch(force = false) {
     rmRenderEcb(); // countdown never needs a fetch
 
     // Force-refresh: clear all caches so fresh data is fetched
-    if (force) { Object.keys(_rmCache).forEach(k => delete _rmCache[k]); _rmEcbRate = null; }
+    if (force) { Object.keys(_rmCache).forEach(k => delete _rmCache[k]); _rmEcbRate = null; _rmEcbAsOf = null; }
 
     // Cache hit — valid for 1 hour
     const cached = _rmCache[term];
@@ -18709,20 +18693,8 @@ async function fetchEuriborHistory() {
 
   try {
     const series = RM_SERIES[term];
-    // Race both endpoints with 5 s timeout — first valid response wins
-    const tryHist = async (base) => {
-      const ctrl = new AbortController();
-      const tid  = setTimeout(() => ctrl.abort(), 5000);
-      try {
-        const r = await fetch(`${base}/${series}?startPeriod=${offsetMonStr(-24)}&format=jsondata`, { signal: ctrl.signal });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r;
-      } finally { clearTimeout(tid); }
-    };
-    const r = await Promise.any([
-      tryHist(ECB_BASE_NEW),
-      tryHist(ECB_BASE_OLD),
-    ]).catch(() => { throw new Error('All ECB history endpoints failed'); });
+    const r = await _ecbFetch(`${ECB_BASE}/${series}?startPeriod=${offsetMonStr(-24)}&format=jsondata`)
+      .catch(e => { throw new Error('ECB history failed: ' + e.message); });
     if (!r.ok) throw new Error('ECB SDW HTTP ' + r.status);
     const j = await r.json();
     // Support SDMX-JSON 1.0 (root) and 2.0 (wrapped in data{})
@@ -22818,6 +22790,14 @@ function runSmokeTest() {
       expect(acctOutsideNote(ac, 'c', '2020-01-01'), '', 'no months set'); expect(acctOutsideNote(ac, null, '2025-03-01'), '', 'no account');
       expect(acctOutsideNote(ac, 'a', '2025-03-01', 'b'), ' — heads-up: Old and New weren\'t open in Mar 2025', 'a transfer between two');
       expect(acctOutsideNote(ac, 'a', 'bad'), '', 'bad date is ignored');
+    });
+    test('ECB data: the newest observation is read from SDMX-JSON 1.0 and 2.0 answers, and broken answers are refused', () => {
+      const j = { dataSets: [{ series: { '0:0:0:0:0:0:0': { observations: { '0': [2.4, 0], '1': [2.25, 0] } } } }], structure: { dimensions: { observation: [{ values: [{ id: '2026-10' }, { id: '2026-11' }] }] } } };
+      expect(JSON.stringify(_ecbLatest(j)), '{"value":2.25,"period":"2026-11"}', 'highest key = newest');
+      expect(_ecbLatest({ data: j }).value, 2.25, 'SDMX 2.0 wrapper');
+      let threw = 0; [{}, { dataSets: [{ series: {} }] }, { dataSets: [{ series: { a: { observations: { 0: [null] } } } }] }, { dataSets: [{ series: { a: { observations: { 0: ['x'] } } } }] }].forEach(b => { try { _ecbLatest(b); } catch (e) { threw++; } });
+      expect(threw, 4, 'empty, no observations, null and NaN are all errors');
+      expect(_ecbLatest({ dataSets: [{ series: { a: { observations: { 0: [2] } } } }] }).period, null, 'no period labels: null, not a crash');
     });
     test('overview day refresh: stale only when it was drawn on another day', () => {
       expectTrue(dashIsStale('2026-12-06', '2026-12-07'), 'a new day'); expectTrue(!dashIsStale('2026-12-06', '2026-12-06'), 'same day'); expectTrue(!dashIsStale(null, '2026-12-06'), 'never drawn: nothing to refresh');
