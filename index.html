@@ -5746,6 +5746,37 @@ function computeAcctBalance(acct) {
   return +(base + delta).toFixed(2);
 }
 
+// ── Account active months: optional startMonth / endMonth ('YYYY-MM') on an account. Old accounts have neither and behave exactly as before.
+const _acctMonthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
+function normAcctMonth(v) { return typeof v === 'string' && _acctMonthRe.test(v) ? v : null; }
+function fmtAcctMonth(m) { return normAcctMonth(m) ? `${MS[+m.slice(5) - 1]} ${m.slice(0, 4)}` : ''; }
+// every month (YYYY-MM) in which an entry touches this account (an incoming transfer counts for the destination account)
+function acctEntryMonths(acct, entries = DATA.entries) {
+  const out = [];
+  (entries || []).forEach(e => {
+    if (!e || !(e.accountId === acct.id || (e.type === 'transfer' && e.accountIdTo === acct.id))) return;
+    const m = String(e.date || '').slice(0, 7); if (_acctMonthRe.test(m)) out.push(m);
+  });
+  return out;
+}
+function acctEntryRange(acct, entries = DATA.entries) {
+  const ms = acctEntryMonths(acct, entries).sort(); return ms.length ? { first: ms[0], last: ms[ms.length - 1] } : null;
+}
+// what the entries suggest: the first month is the first entry; the last month is only suggested when nothing happened this month or last month (the account is still in use otherwise)
+function acctSuggestRange(acct, entries = DATA.entries, now = curMonStr()) {
+  const r = acctEntryRange(acct, entries); if (!r) return null;
+  return { startMonth: r.first, endMonth: r.last < shiftMonthStr(now, -1) ? r.last : null };
+}
+function acctActiveIn(acct, month) {
+  const s = normAcctMonth(acct.startMonth), e = normAcctMonth(acct.endMonth);
+  return !(s && month < s) && !(e && month > e);
+}
+function acctEntriesOutside(acct, entries = DATA.entries) { return acctEntryMonths(acct, entries).filter(m => !acctActiveIn(acct, m)).length; }
+function acctStatusNote(a, now = curMonStr()) {
+  const s = normAcctMonth(a.startMonth), e = normAcctMonth(a.endMonth);
+  return e && e < now ? 'closed ' + fmtAcctMonth(e) : s && s > now ? 'from ' + fmtAcctMonth(s) : '';
+}
+
 // Live balance preview in the entry form
 function updateBalancePreview() {
   const acctId = el('ef-acct').value;
@@ -5788,6 +5819,7 @@ function renderAccountCards() {
       return `<div class="acct-card">
         <div class="acct-bank">${esc(a.bank||'Account')}</div>
         <div class="acct-name">${esc(a.name)}</div>
+        ${acctStatusNote(a) ? `<div style="font-size:10px;color:var(--ink3)">${esc(acctStatusNote(a))}</div>` : ''}
         <div class="acct-bal ${bal>=0?'cg':'cr'}">${fmt(bal)}</div>
       </div>`;
     }).join('')
@@ -7199,7 +7231,8 @@ function onDividendToggle() {
 // consistent everywhere instead of being copy-pasted per form.
 function accountOptionsHtml({ placeholder = 'No account', selectedId = null, showBank = true } = {}) {
   const opts = (DATA.accounts||[]).map(a => {
-    const label = showBank && a.bank ? `${esc(a.name)} (${esc(a.bank)})` : esc(a.name);
+    const note = acctStatusNote(a);
+    const label = (showBank && a.bank ? `${esc(a.name)} (${esc(a.bank)})` : esc(a.name)) + (note ? ` · ${esc(note)}` : '');
     const sel = a.id === selectedId ? ' selected' : '';
     return `<option value="${a.id}"${sel}>${label}</option>`;
   }).join('');
@@ -8853,6 +8886,12 @@ function renderAcctList() {
         <span style="font-size:11px;color:var(--ink3)">Opening balance:</span>
         <span style="font-size:12px;font-family:var(--mono);font-weight:600;color:${computed>=0?'var(--Gm)':'var(--Rm)'};margin-left:4px">${fmt(computed)} current</span>
         ${deltaStr}
+        <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--ink3)">
+          <span>Open from</span><input type="month" value="${esc(normAcctMonth(a.startMonth) || '')}" style="width:130px" title="First month this account was in use (optional)" data-action-change="acct-start" data-id="${esc(a.id)}">
+          <span>until</span><input type="month" value="${esc(normAcctMonth(a.endMonth) || '')}" style="width:130px" title="Last month it was in use — leave empty if it is still open (optional)" data-action-change="acct-end" data-id="${esc(a.id)}">
+          ${_acctFillBtn(a)}
+        </div>
+        ${acctEntriesOutside(a) ? `<div style="font-size:11px;color:var(--Rm);margin-top:3px">${acctEntriesOutside(a)} entr${acctEntriesOutside(a) === 1 ? 'y is' : 'ies are'} dated outside these months.</div>` : ''}
       </div>
       <input type="number" step="0.01" value="${a.balance||0}" style="width:110px;font-family:var(--mono)" title="Opening / seed balance"
         data-action-change="acct-balance" data-id="${esc(a.id)}">
@@ -8928,6 +8967,28 @@ function updateAcctBalance(id, val) {
   const a = DATA.accounts.find(x => x.id === id); if (!a) return;
   commit('Opening balance updated', () => { a.balance = parseFloat(val) || 0; },
     { touch: ['accounts'], toast: null, render: () => _redrawAfterBalance(id) });             // silent, as before
+}
+function _acctFillBtn(a) {
+  const sug = acctSuggestRange(a); if (!sug) return '';
+  if (sug.startMonth === normAcctMonth(a.startMonth) && (sug.endMonth || '') === (normAcctMonth(a.endMonth) || '')) return '';
+  return `<button class="btn xs ghost" data-action="acct-fill" data-id="${esc(a.id)}" title="Set the months from this account's entries">Fill from entries (${esc(fmtAcctMonth(sug.startMonth))}${sug.endMonth ? ' – ' + esc(fmtAcctMonth(sug.endMonth)) : ' –'})</button>`;
+}
+function setAcctMonth(id, field, val) {
+  const a = DATA.accounts.find(x => x.id === id); if (!a || (field !== 'startMonth' && field !== 'endMonth')) return;
+  const v = val ? normAcctMonth(val) : null;
+  if (val && !v) { toast('Pick a valid month.', 1); return _redrawAccounts(); }
+  const st = field === 'startMonth' ? v : normAcctMonth(a.startMonth), en = field === 'endMonth' ? v : normAcctMonth(a.endMonth);
+  if (st && en && en < st) { toast("The last month can't be before the first month.", 1); return _redrawAccounts(); }
+  commit('Account months updated', d => { const t = d.accounts.find(x => x.id === id); if (!t) return; if (v) t[field] = v; else delete t[field]; },
+    { touch: ['accounts'], toast: null, render: _redrawAccounts });
+}
+function fillAcctMonths(id) {
+  const a = DATA.accounts.find(x => x.id === id); if (!a) return;
+  const sug = acctSuggestRange(a); if (!sug) return toast('This account has no entries yet.', 1);
+  commit('Account months filled from entries', d => {
+    const t = d.accounts.find(x => x.id === id); if (!t) return;
+    t.startMonth = sug.startMonth; if (sug.endMonth) t.endMonth = sug.endMonth; else delete t.endMonth;
+  }, { touch: ['accounts'], render: _redrawAccounts });
 }
 function _redrawAfterBalance(id) {
   // Recalculate every view that derives from account balances:
@@ -9048,6 +9109,9 @@ async function clearAll() {
 
 defineActions({
   'acct-balance': t => updateAcctBalance(t.dataset.id, t.value),
+  'acct-start': t => setAcctMonth(t.dataset.id, 'startMonth', t.value),
+  'acct-end':   t => setAcctMonth(t.dataset.id, 'endMonth', t.value),
+  'acct-fill':  t => fillAcctMonths(t.dataset.id),
   'acct-delete':  t => deleteAcct(t.dataset.id),
 });
 
@@ -22632,6 +22696,25 @@ function runSmokeTest() {
       expectTrue(dashCacheKey(mk(55, '2026-10-05')) !== base, 'amount edit must change the key');
       expectTrue(dashCacheKey(mk(50, '2026-10-06')) !== base, 'date edit must change the key');
       expectTrue(dashCacheKey({}) === dashCacheKey({}), 'empty data does not throw');
+    });
+    test('account months: only real YYYY-MM values count, and an old account (no months) is always active', () => {
+      expect(normAcctMonth('2024-03'), '2024-03', 'valid'); expect(normAcctMonth('2024-3'), null, 'no padding'); expect(normAcctMonth('2024-13'), null, 'month 13');
+      expect(normAcctMonth(''), null, 'empty'); expect(normAcctMonth(undefined), null, 'undefined'); expect(normAcctMonth(202403), null, 'number');
+      expect(fmtAcctMonth('2024-03'), 'Mar 2024', 'label'); expect(fmtAcctMonth('x'), '', 'bad label');
+      expectTrue(acctActiveIn({}, '1999-01') && acctActiveIn({ startMonth: 'junk', endMonth: 5 }, '2030-12'), 'no or invalid months = always active');
+      const a = { startMonth: '2024-03', endMonth: '2025-02' };
+      expectTrue(!acctActiveIn(a, '2024-02') && acctActiveIn(a, '2024-03') && acctActiveIn(a, '2025-02') && !acctActiveIn(a, '2025-03'), 'both ends are inclusive');
+      expect(acctStatusNote(a, '2026-12'), 'closed Feb 2025', 'closed note'); expect(acctStatusNote(a, '2025-01'), '', 'open now');
+      expect(acctStatusNote({ startMonth: '2027-01' }, '2026-12'), 'from Jan 2027', 'not started yet'); expect(acctStatusNote({}, '2026-12'), '', 'old account');
+    });
+    test('account months: the range is read from the entries (incoming transfers too) and the end is suggested only for accounts gone quiet', () => {
+      const en = [{ date: '2024-05-10', accountId: 'a1' }, { date: '2024-03-02', accountId: 'a1' }, { date: '2025-01-09', type: 'transfer', accountId: 'a2', accountIdTo: 'a1' }, { date: '2023-01-01', accountId: 'a2' }, { date: 'bad', accountId: 'a1' }];
+      const r = acctEntryRange({ id: 'a1' }, en); expect(r.first, '2024-03', 'first'); expect(r.last, '2025-01', 'last (incoming transfer counts)');
+      expect(acctEntryRange({ id: 'zz' }, en), null, 'no entries = no range');
+      expect(JSON.stringify(acctSuggestRange({ id: 'a1' }, en, '2026-12')), '{"startMonth":"2024-03","endMonth":"2025-01"}', 'quiet account: end suggested');
+      expect(JSON.stringify(acctSuggestRange({ id: 'a1' }, en, '2025-02')), '{"startMonth":"2024-03","endMonth":null}', 'active last month: no end');
+      expect(acctEntriesOutside({ id: 'a1', startMonth: '2024-04', endMonth: '2024-12' }, en), 2, 'entries outside the months are counted');
+      expect(acctEntriesOutside({ id: 'a1' }, en), 0, 'no months = nothing outside');
     });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
