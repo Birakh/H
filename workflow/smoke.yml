@@ -1,0 +1,166 @@
+name: Smoke test
+
+# Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation,
+# failed first-party request, failed self-test, or failed encrypt/decrypt round trip.
+# It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_VERSION: 1.49.1
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Static checks (release stamp + Node harness)
+        run: |
+          node release.js --check
+          node harness.js index.html | tee harness.log
+          if grep -E "SCRIPT LOAD ERROR|HARNESS ERROR|THREW|WARNING: found" harness.log; then
+            echo "::error::harness.js reported a load or self-test error"
+            exit 1
+          fi
+
+      - name: Install Playwright + Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+          npx playwright install --with-deps chromium
+
+      - name: Browser smoke test
+        run: |
+          cat > "$RUNNER_TEMP/smoke.mjs" <<'EOF'
+          import { createRequire } from 'node:module';
+          const { chromium } = createRequire(process.cwd() + '/')('playwright');
+
+          const PORT = 8080;
+          const BASE = `http://127.0.0.1:${PORT}/index.html`;
+          const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';   // the only third-party file the page may load (checked by its SRI hash)
+          const isLocal = u => u.startsWith(`http://127.0.0.1:${PORT}/`);
+          const problems = [];
+          const fail = msg => { problems.push(msg); console.error('FAIL: ' + msg); };
+
+          const killer = setTimeout(() => { console.error('FAIL: smoke test timed out'); process.exit(1); }, 120000);
+          const browser = await chromium.launch();
+          try {
+            const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
+            // No live data from the internet in CI: every other site is refused, so a run never depends on (or hammers) an outside service.
+            await ctx.route('**/*', route => {
+              const u = route.request().url();
+              return isLocal(u) || u === XLSX_URL ? route.continue() : route.abort();
+            });
+            await ctx.addInitScript(() => {
+              window.__csp = [];
+              document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`));
+            });
+            const page = await ctx.newPage();
+            page.on('console', m => {
+              if (m.type() !== 'error') return;
+              const u = m.location().url || '';
+              if (u && !isLocal(u) && u !== XLSX_URL && /Failed to load resource/.test(m.text())) return;   // our own refusal of an outside request
+              fail(`console.error: ${m.text()}${u ? ' @ ' + u : ''}`);
+            });
+            page.on('pageerror', e => fail(`pageerror: ${e.stack || e.message}`));
+            page.on('requestfailed', r => { if (isLocal(r.url()) || r.url() === XLSX_URL) fail(`request failed: ${r.url()} (${r.failure() && r.failure().errorText})`); });
+
+            const resp = await page.goto(BASE, { waitUntil: 'networkidle' });
+            if (!resp || !resp.ok()) fail(`index.html answered ${resp && resp.status()}`);
+
+            const r = await page.evaluate(async () => {
+              const out = { checks: [], fails: [] };
+              const ok = (name, cond, detail) => { out.checks.push(name); if (!cond) out.fails.push(name + (detail ? ': ' + detail : '')); };
+
+              // 1. silentSelfTest(): duplicate ids / functions, unresolved handlers, migration idempotency. It reports through the header badge.
+              ok('silentSelfTest exists', typeof silentSelfTest === 'function');
+              try { silentSelfTest(); } catch (e) { ok('silentSelfTest ran', false, e.message); }
+              const badge = document.getElementById('selftest-badge');
+              ok('silentSelfTest found no issues', !badge || badge.style.display === 'none', badge && badge.title);
+
+              // 2. The full in-page test suite.
+              ok('runSmokeTest exists', typeof runSmokeTest === 'function');
+              try { runSmokeTest(); } catch (e) { ok('runSmokeTest ran', false, e.message); }
+              await new Promise(r => setTimeout(r, 500));
+              const txt = (document.getElementById('smoke-badge') || {}).textContent || '';
+              const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
+              ok('smoke suite reported a result', !!m, txt);
+              if (m) ok(`smoke suite: ${m[1]}/${m[2]} passed`, m[1] === m[2]);
+              document.querySelectorAll('#smoke-list .st-icon.fail').forEach(n => out.fails.push('test failed: ' + (n.parentElement ? n.parentElement.textContent.trim().slice(0, 300) : '')));
+
+              // 3. The Excel export library loaded with its SRI hash.
+              ok('xlsx loaded (SRI accepted)', typeof XLSX !== 'undefined' && typeof XLSX.utils === 'object');
+
+              // 4. Encrypt / decrypt round trip with the app's own CX.
+              const payload = { v: 1, entries: Array.from({ length: 2000 }, (_, i) => ({ id: 'e' + i, desc: 'Ünïcode ✓ ' + i, amount: i / 7 })), note: 'ß€😀' };
+              const pass = 'correct horse battery staple ✓';
+              const sealed = await CX.seal(payload, pass, null);
+              const back = await CX.open(sealed.b64, pass);
+              ok('round trip returns the same data', JSON.stringify(back.data) === JSON.stringify(payload));
+              ok('the salt survives', back.salt.length === 16 && back.salt.every((b, i) => b === sealed.salt[i]));
+              ok('GitHub base64 wrapping is lossless', atob(btoa(sealed.b64)) === sealed.b64);
+              let wrong = false; try { await CX.open(sealed.b64, pass + 'x'); } catch { wrong = true; }
+              ok('a wrong passphrase is rejected', wrong);
+              const raw = Uint8Array.from(atob(sealed.b64), c => c.charCodeAt(0));
+              raw[raw.length - 20] ^= 1;
+              let s = ''; raw.forEach(b => { s += String.fromCharCode(b); });
+              let tampered = false; try { await CX.open(btoa(s), pass); } catch { tampered = true; }
+              ok('a tampered ciphertext is rejected', tampered);
+              const again = await CX.seal(payload, pass, null);
+              ok('every seal uses a fresh salt and IV', again.b64 !== sealed.b64);
+              const kept = await CX.seal({ a: 1 }, pass, sealed.salt);
+              ok('an existing salt is kept when given', Uint8Array.from(atob(kept.b64), c => c.charCodeAt(0)).slice(0, 16).every((b, i) => b === sealed.salt[i]));
+
+              out.csp = window.__csp.slice();
+              return out;
+            });
+
+            r.fails.forEach(f => fail(f));
+            (r.csp || []).forEach(v => fail('CSP violation: ' + v));
+            console.log(`${r.checks.length} in-page checks run`);
+            if (problems.length) await page.screenshot({ path: 'smoke-failure.png', fullPage: true });
+          } catch (e) {
+            fail('unexpected: ' + (e.stack || e));
+          } finally {
+            await browser.close();
+            clearTimeout(killer);
+          }
+          if (problems.length) { console.error(`\n${problems.length} problem(s)`); process.exit(1); }
+          console.log('Smoke test passed');
+          EOF
+
+          python3 -m http.server 8080 --bind 127.0.0.1 > server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/index.html -o /dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8080/index.html -o /dev/null || { echo "::error::local server did not start"; cat server.log; exit 1; }
+          node "$RUNNER_TEMP/smoke.mjs"
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-failure
+          path: |
+            smoke-failure.png
+            harness.log
+            server.log
+          if-no-files-found: ignore
