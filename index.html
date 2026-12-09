@@ -3496,6 +3496,15 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
         <div class="card-title">Fuel price vs Euribor
           <span style="font-weight:400;font-size:11px;color:var(--ink3);text-transform:none;letter-spacing:0">your €/L vs 3M Euribor over time</span>
         </div>
+        <div style="font-size:12px;color:var(--ink2);line-height:1.55;margin-bottom:8px">Two lines on one timeline: what you paid per litre at each refuel (left axis) and the 3-month Euribor, the interest rate behind most variable loans (right axis). It shows whether fuel costs and borrowing costs are squeezing your budget at the same time. It is context, not a prediction: the two do not cause each other.</div>
+        <details style="margin-bottom:8px">
+          <summary style="cursor:pointer;font-size:12px;color:var(--ink3)">How to read it</summary>
+          <ul style="margin:6px 0 0 18px;padding:0;font-size:12px;color:var(--ink2);line-height:1.55">
+            <li>Both lines going up: your monthly costs are rising from two sides; look at the budget buffer.</li>
+            <li>Fuel up, Euribor flat or down: a pure fuel-price effect, such as a station or fuel-type change.</li>
+            <li>The Euribor line only appears once the rate history is loaded (Wealth → Rate checker). Without it you just see your fuel price.</li>
+          </ul>
+        </details>
         <div id="fuel-ecb-chart"></div>
       </div>
 
@@ -4120,7 +4129,9 @@ function commitCore(getData, label, mutate, o, io) {
   const msg = typeof o.toast === 'function' ? o.toast(result) : o.toast === undefined ? label : o.toast;
   if (msg) io.toast(msg, 0, o.undo === false ? null : () => {
     const d = getData(); if (!d) return;
+    const _uk = [...new Set(ops.map(p => p.k))], _pre = {}; _uk.forEach(k => { _pre[k] = _clone(d[k]); });
     const n = applyUndo(d, ops);
+    _uk.forEach(k => stampUpdated(_pre[k], d[k], new Date().toISOString()));   // an undo is an edit: it gets a NEW stamp, so a merge cannot bring the undone version back
     io.save(); io.render(o.render);
     io.toast(n ? `Restored — ${n} item${n > 1 ? 's' : ''} changed since and ${n > 1 ? 'were' : 'was'} left as is` : (o.restored || 'Restored'), n ? 1 : 0);
   });
@@ -6151,6 +6162,9 @@ function renderAccountCards() {
 function renderDashBanners(month, act, totalInc) {
   const banners = [];
 
+  // ── AUTO-POST PREVIEW: what will book itself in the next two weeks ──
+  { const up = month === ymd().slice(0, 7) ? upcomingAutoPosts(DATA, ymd(), 14) : [];
+    if (up.length) banners.push(`<div class="banner"><span>⚡ <strong>Auto-posting soon</strong> — ${up.slice(0, 5).map(u => `${esc(u.desc)} ${fmt(u.amount)} <span style="color:var(--ink3)">${u.days <= 0 ? 'books when you open the app' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days (' + esc(u.date.slice(5)) + ')'}</span>`).join(' · ')}${up.length > 5 ? ` · +${up.length - 5} more` : ''} · total ${fmt(up.reduce((s, u) => s + (+u.amount || 0), 0))}</span></div>`); }
   // ── EMPTY MONTH: one click copies last month's budget ──
   if (emptyMonthCanCopy(month)) banners.push(`<div class="banner warn"><span>📅 <strong>${esc(month)}</strong> has no budget or entries yet.</span><button class="btn xs success" data-action="dash-copy-last-budget" data-month="${esc(month)}">Copy last month's budget</button></div>`);
   // ── SURPLUS SAVINGS ROLLOVER ───────────────────────────────────
@@ -7212,6 +7226,18 @@ function recurNextDue(r, entries, today) {
     if (next) return next;
   }
   return null;
+}
+// Auto-post bills that will book within `horizon` days (or are already due and book when the app opens). Same rules as autoPostDue(). Pure.
+function upcomingAutoPosts(d, today, horizon) {
+  const lim = horizon || 14, t0 = new Date(today + 'T00:00:00'), out = [];
+  (d.recurring || []).forEach(r => {
+    if (!r.autoPost) return;
+    if (RECUR_CYCLE_MONTHS[r.freq || 'monthly'] && !(d.entries || []).some(e => e.recurId === r.id && !e.oneOff)) return;
+    const next = recurNextDue(r, d.entries || [], today); if (!next) return;
+    const days = Math.round((new Date(next + 'T00:00:00') - t0) / 864e5);
+    if (days <= lim) out.push({ id: r.id, desc: r.desc, amount: r.amount, date: next, days });
+  });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 function autoPostOnOpen() {
   if (!(DATA.recurring || []).some(r => r.autoPost)) return;
@@ -11398,6 +11424,7 @@ function simulateSondertilgung(src, scen) {
   const L = s.lump && +s.lump.amount > 0 && ym7.test(String(s.lump.from)) ? s.lump : null, RS = s.rateShift && ym7.test(String(s.rateShift.from)) && +s.rateShift.rate >= 0 && +s.rateShift.rate <= 100 ? s.rateShift : null;
   const pct = Math.max(0, +s.feePct || 0);
   let bal = bal0, rate = rate0, i = 0, intT = 0, feeT = 0, lumpT = 0, first = 0, endDate = null, never = false;
+  const series = [bal0];                                                                   // balance at the start and after every month (for the chart)
   while (bal > 0.004 && i < 1200) {
     const date = mortgageAddMonths(src.startISO, i), m = date.slice(0, 7), left = n0 > 0 ? Math.max(1, n0 - i) : 0;
     if (RS && m >= RS.from && rate !== +RS.rate) { rate = +RS.rate; if (left > 0) pay = r2(calcAnnuity(bal, rate, left)); }
@@ -11411,9 +11438,10 @@ function simulateSondertilgung(src, scen) {
       const lump = Math.min(bal, r2(+L.amount)); bal = r2(bal - lump); lumpT += lump; feeT += r2(lump * pct / 100);
       if (s.mode === 'lower' && left > 1 && bal > 0.004) pay = r2(calcAnnuity(bal, rate, left - 1));
     }
+    series.push(bal);
     i++;
   }
-  return { months: i, totalInterest: r2(intT), prepayFees: r2(feeT), lumpTotal: r2(lumpT), endDate, firstPayment: first, finalPayment: r2(pay + fee), finalRate: rate, neverPaysOff: never || bal > 0.004 };
+  return { series, months: i, totalInterest: r2(intT), prepayFees: r2(feeT), lumpTotal: r2(lumpT), endDate, firstPayment: first, finalPayment: r2(pay + fee), finalRate: rate, neverPaysOff: never || bal > 0.004 };
 }
 // The scenario against the same loan with nothing changed.
 function sondertilgungCompare(src, scen) {
@@ -11431,6 +11459,23 @@ function sondertilgungSources(data, live) {
     out.push({ id: 'debt:' + d.id, label: `${d.name} — ${fmt(d.balance)} left`, balance: d.balance, rate: promo ? +d.promoRate : +d.rate, months: 0, payment: d.minPayment, fee: 0, startISO: today });
   });
   return out;
+}
+// Remaining balance over time, as it is vs the scenario: the gap between the lines is what the extra payment buys. Plain SVG.
+function sondertilgungChartHtml(b, a, startISO) {
+  const W = 600, H = 170, pl = 8, pr = 8, pt = 12, pb = 24, n = Math.max(b.series.length, a.series.length) - 1, max = Math.max(b.series[0], a.series[0]) || 1;
+  const X = i => pl + (W - pl - pr) * (n ? i / n : 0), Y = v => pt + (H - pt - pb) * (1 - Math.max(0, v) / max);
+  const line = s => s.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const base = Y(0).toFixed(1);
+  return `<div style="margin-top:12px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Remaining loan balance over time: as it is, and with the scenario">`
+    + `<line x1="${pl}" y1="${base}" x2="${W - pr}" y2="${base}" stroke="var(--bdr)" stroke-width="1"/>`
+    + `<path d="${line(b.series)} L${X(b.series.length - 1).toFixed(1)},${base} L${X(0).toFixed(1)},${base} Z" fill="var(--ink3)" opacity=".12"/>`
+    + `<path d="${line(b.series)}" fill="none" stroke="var(--ink3)" stroke-width="2" stroke-dasharray="5 4"/>`
+    + `<path d="${line(a.series)}" fill="none" stroke="var(--Gm)" stroke-width="2.5"/>`
+    + `<circle cx="${X(a.series.length - 1).toFixed(1)}" cy="${base}" r="4" fill="var(--Gm)"/>`
+    + `<text x="${pl}" y="${H - 6}" font-size="10" fill="var(--ink3)">${esc(_mgMonthTxt(startISO))}</text>`
+    + `<text x="${X(a.series.length - 1).toFixed(1)}" y="${H - 6}" font-size="10" fill="var(--Gm)" text-anchor="${a.series.length - 1 > n * 0.85 ? 'end' : 'middle'}">${esc(_mgMonthTxt(a.endDate))}</text>`
+    + (b.series.length - 1 > a.series.length - 1 ? `<text x="${W - pr}" y="${H - 6}" font-size="10" fill="var(--ink3)" text-anchor="end">${esc(_mgMonthTxt(b.endDate))}</text>` : '')
+    + `</svg><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink3);margin-top:2px"><span><span style="display:inline-block;width:14px;border-top:2px dashed var(--ink3);vertical-align:middle"></span> As it is</span><span><span style="display:inline-block;width:14px;border-top:2.5px solid var(--Gm);vertical-align:middle"></span> Scenario</span><span>Remaining balance, ${fmt(b.series[0])} at the start</span></div></div>`;
 }
 function renderSondertilgung() {
   const box = el('st-card'); if (!box) return;
@@ -11459,6 +11504,7 @@ function renderSondertilgung() {
     + (a.prepayFees > 0 ? `<tr><td style="text-align:left">Prepayment fees</td><td>${fmt(0)}</td><td>${fmt(a.prepayFees)}</td><td style="color:var(--Rm)">+${fmt(a.prepayFees)}</td></tr>` : '')
     + `<tr><td style="text-align:left">Interest + fees</td><td>${fmt(tot(b))}</td><td>${fmt(tot(a))}</td><td style="color:${col(tot(a) - tot(b))}">${sign(_mgR2(tot(a) - tot(b)))}</td></tr>`
     + `<tr><td style="text-align:left">Monthly payment at the end</td><td>${fmt(b.finalPayment)}</td><td>${fmt(a.finalPayment)}</td><td style="color:${col(_mgR2(a.finalPayment - b.finalPayment))}">${sign(_mgR2(a.finalPayment - b.finalPayment))}</td></tr></tbody></table></div>`
+    + sondertilgungChartHtml(b, a, src.startISO)
     + (scen.mode === 'lower' && !(src.months > 0) ? '<div style="font-size:11px;color:var(--Am);margin-top:6px">Lowering the payment needs a loan term, so this is shown as “finish sooner”.</div>' : '');
 }
 defineActions({ 'st-calc': () => renderSondertilgung() });
@@ -14600,6 +14646,69 @@ function renderPortfolioAlloc() {
 // ══════════════════════════════════════════
 // DATA HEALTH CHECK
 // ══════════════════════════════════════════
+// ── Health cards: every warning gets a "Go to" button and a drop-down list of the items to fix ──
+const _hcEntryItem = e => ({ label: `${e.date} · ${e.desc && e.desc.trim() ? e.desc : '(no description)'} · ${fmt(e.amount)}`, view: 'entries', entry: e.id });
+const _hcItems = (list, fn) => ({ items: list.slice(0, 50).map(fn), itemsMore: list.length > 50 });
+function healthGoHtml(iss) {
+  const go = iss.go ? `<button class="btn xs ghost" data-action="hc-go" data-view="${esc(iss.go.view)}"${iss.go.sel ? ` data-sel="${esc(iss.go.sel)}"` : ''}>Go to ${esc(iss.go.label)} →</button>` : '';
+  const act = iss.act ? `<button class="btn xs" data-action="${esc(iss.act.action)}">${esc(iss.act.label)}</button>` : '';
+  const n = iss.items ? iss.items.length : 0;
+  const list = n ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--ink3)">Show the ${n}${iss.itemsMore ? '+' : ''} item${n === 1 ? '' : 's'} to fix</summary><div style="max-height:220px;overflow-y:auto;margin-top:6px;border:.5px solid var(--bdr);border-radius:var(--rsm)">`
+    + iss.items.map(it => `<div style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:.5px solid var(--bdr);font-size:12px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.label)}</span><button class="btn xs ghost" data-action="hc-go" data-view="${esc(it.view)}"${it.entry ? ` data-entry="${esc(it.entry)}"` : ''}${it.month ? ` data-month="${esc(it.month)}"` : ''}${it.sel ? ` data-sel="${esc(it.sel)}"` : ''}>Go to →</button></div>`).join('')
+    + '</div></details>' : '';
+  return (go || act ? `<div style="margin-top:5px;display:flex;gap:6px;flex-wrap:wrap">${go}${act}</div>` : '') + list;
+}
+defineActions({
+  'hc-go': t => {
+    const d = t.dataset;
+    if (d.entry) return vhJumpToEntry(d.entry);
+    nav(d.view);
+    if (d.month) { const fm = el('ef-fm'); if (fm) { fm.value = d.month; renderEntries(); } }
+    if (d.sel) setTimeout(() => { const n = document.querySelector(d.sel); if (n) { n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.style.outline = '2px solid var(--Am)'; setTimeout(() => { n.style.outline = ''; }, 2000); } }, 60);
+  },
+});
+// Data health check: add the items behind each warning.
+function hcDecorate(issues) {
+  const ent = DATA.entries || [], inc = DATA.incomes || {}, today = ymd();
+  issues.forEach(i => {
+    if (i.level === 'ok') return;
+    let list = null; const goEntries = { view: 'entries', label: 'Entries' };
+    if (/possible duplicate/.test(i.text)) { const k = e => `${e.date}|${e.amount}|${(e.desc || '').toLowerCase()}`, c = {}; ent.forEach(e => { c[k(e)] = (c[k(e)] || 0) + 1; }); list = ent.filter(e => c[k(e)] > 1); }
+    else if (/missing a description/.test(i.text)) list = ent.filter(e => !e.desc || !e.desc.trim());
+    else if (/future-dated/.test(i.text)) list = ent.filter(e => e.date > today);
+    else if (/>50% of monthly income/.test(i.text)) list = ent.filter(e => e.type === 'expense' && inc[ym(e.date)] && inc[ym(e.date)].amount && e.amount > inc[ym(e.date)].amount * 0.5);
+    else if (/income but no expenses/.test(i.text)) {
+      const exp = new Set(ent.filter(isOutflowEntry).map(e => ym(e.date))), ms = Object.keys(inc).filter(m => (inc[m] && inc[m].amount || 0) > 0 && !exp.has(m)).sort().reverse();
+      Object.assign(i, _hcItems(ms, m => ({ label: `${m} — income set, no expenses logged`, view: 'entries', month: m }))); i.go = goEntries;
+    }
+    else if (/not yet pushed/.test(i.text)) i.act = { action: 'sh-gh-push', label: '↑ Push now' };
+    if (list) { Object.assign(i, _hcItems(list, _hcEntryItem)); i.go = goEntries; }
+  });
+}
+// Vault health: add the items behind each issue.
+function vhDecorate(issues) {
+  const ent = DATA.entries || [], now = new Date(); now.setHours(0, 0, 0, 0);
+  const oneYear = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()), acct = new Set((DATA.accounts || []).map(a => a.id));
+  issues.forEach(i => {
+    let list = null;
+    if (/duplicate entry ID/.test(i.text)) { const c = {}; ent.forEach(e => { c[e.id] = (c[e.id] || 0) + 1; }); list = ent.filter(e => c[e.id] > 1); }
+    else if (/zero, negative, or invalid amount/.test(i.text)) list = ent.filter(e => !isFinite(e.amount) || e.amount <= 0);
+    else if (/dated more than 1 y/.test(i.text)) list = ent.filter(e => new Date(e.date + 'T00:00:00') > oneYear);
+    else if (/unrecognised category/.test(i.text)) list = ent.filter(e => e.category && !VALID_CATS.has(e.category));
+    else if (/unrecognised type/.test(i.text)) list = ent.filter(e => e.type && !VALID_TYPES.has(e.type));
+    else if (/linked to a deleted account/.test(i.text)) list = ent.filter(e => e.accountId && !acct.has(e.accountId));
+    if (list) { Object.assign(i, _hcItems(list, _hcEntryItem)); i.go = { view: 'entries', label: 'Entries' }; return; }
+    if (/recurring entr(y|ies) with missing/.test(i.text)) {
+      Object.assign(i, _hcItems((DATA.recurring || []).filter(r => !r.desc || !isFinite(r.amount) || r.amount <= 0), r => ({ label: `${r.desc || '(no description)'} · ${isFinite(r.amount) ? fmt(r.amount) : 'no amount'}`, view: 'entries', sel: '#recur-list' })));
+      i.go = { view: 'entries', label: 'the Recurring list', sel: '#recur-list' };
+    }
+    else if (/odometer reading|fuel record|Car list/.test(i.text)) i.go = { view: 'fuel', label: 'Fuel' };
+    else if (/FX account/.test(i.text)) {
+      Object.assign(i, _hcItems((DATA.fxAccounts || []).filter(a => !isFinite(a.amount) || a.amount <= 0), a => ({ label: `${a.name || a.currency || 'FX account'} · ${isFinite(a.amount) ? a.amount : 'no balance'}`, view: 'wealth', sel: '#fx-list' })));
+      i.go = { view: 'wealth', label: 'FX accounts', sel: '#fx-list' };
+    }
+  });
+}
 function renderHealthCheck() {
   const container = el('d-health'); if (!container) return;
   const issues = [];
@@ -14650,6 +14759,7 @@ function renderHealthCheck() {
 
   // Summary header — gives an at-a-glance "X/Y checks passed" instead of having to
   // scan every row to see whether anything actually needs attention.
+  hcDecorate(issues);
   const passed = issues.filter(i => i.level === 'ok').length;
   const summary = `<div style="font-size:12px;color:var(--ink3);margin-bottom:10px">
     ${passed}/${issues.length} checks passed · ${DATA.entries.length} entries scanned
@@ -14661,6 +14771,7 @@ function renderHealthCheck() {
       <div>
         <div class="health-text">${esc(iss.text)}</div>
         ${iss.sub ? `<div class="health-sub">${esc(iss.sub)}</div>` : ''}
+        ${healthGoHtml(iss)}
       </div>
     </div>`).join('')
     + anomalyHtml(scanAnomalies(DATA, { currentNW: nwCurrentTotal(), fxRates: _fxRates }));   // the anomaly scan: values that look wrong anywhere in the vault
@@ -20623,6 +20734,7 @@ function runVaultHealth() {
     });
   }
 
+  vhDecorate(issues);
   if (!issues.length) {
     wrap.innerHTML = `<div style="color:var(--Gm);font-size:13px;font-weight:500;margin-bottom:8px">✓ No issues found — vault data looks healthy.</div>` +
       notes.map(n => `<div class="vh-item"><span class="vh-icon" style="color:var(--ink3)">${n.icon}</span><div class="vh-body">${n.text}</div></div>`).join('');
@@ -20635,6 +20747,7 @@ function runVaultHealth() {
       <div class="vh-body">
         <div>${esc(iss.text)}</div>
         ${iss.fix ? `<div class="vh-fix">${esc(iss.fix)}</div>` : ''}
+        ${healthGoHtml(iss)}
         ${iss.incompleteEntries && iss.incompleteEntries.length ? `
         <details style="margin-top:6px">
           <summary style="cursor:pointer;font-size:12px;color:var(--ink3)">Show incomplete entries (${iss.incompleteEntries.length})</summary>
@@ -22534,7 +22647,7 @@ function runSmokeTest() {
       const vault = base(), sv = JSON.stringify(vault.savingsGoals), calls = []; let undo = null;
       commitCore(() => vault, 'Applied', x => applyGoalContributionsTo(x, '2026-11', mk), { touch: ['savingsGoals', 'entries'] }, { save: () => calls.push('save'), render: () => calls.push('render'), toast: (m, er, u) => { undo = u; } });
       expect(vault.entries.length + '|' + vault.savingsGoals[0].saved, '1|300', 'booked through commit()'); undo();
-      expect(vault.entries.length + '|' + JSON.stringify(vault.savingsGoals), '0|' + sv, 'Undo takes the entry and the saved amount back');
+      expect(vault.entries.length + '|' + _pitStable(vault.savingsGoals), '0|' + _pitStable(JSON.parse(sv)), 'Undo takes the entry and the saved amount back (the restored goal carries a fresh updatedAt, which is not content)');
       expect(goalContributionDate('2027-02', 31) + '|' + goalContributionDate('2028-02', 30) + '|' + goalContributionDate('2026-11', 5), '2027-02-28|2028-02-29|2026-11-05', 'a day past the month end is clamped');
       expect([goalContributionDate('2026-13', 5), goalContributionDate('2026-11', 0), goalContributionDate('2026-11', 2.5), goalContributionDate('', 5)].join('|'), '|||', 'bad month or day → null');
       expect(applyGoalContributionsTo({ entries: [] }, '2026-11', mk) + '|' + applyGoalContributionsTo({ entries: [], savingsGoals: base().savingsGoals }, 'garbage', mk), '0|0', 'no goals / a bad month: nothing, no throw');
@@ -23563,6 +23676,45 @@ function runSmokeTest() {
         expect(s.length, 1, 'only the card'); expect(s[0].id, 'debt:d1', 'debt id'); expect(s[0].payment, 100, 'minimum payment'); expect(s[0].rate, 18, 'rate');
         expectTrue(typeof renderSondertilgung === 'function', 'the card renders without a mortgage');
         renderSondertilgung();
+      } finally { DATA = keep; }
+    });
+    test('undo is an edit: the restored record gets a fresh updatedAt so a merge cannot bring the undone version back', () => {
+      const vault = { entries: [{ id: 'a', amount: 1, updatedAt: '2020-01-01T00:00:00.000Z' }] }; let undo = null;
+      commitCore(() => vault, 'edit', d => { d.entries[0].amount = 2; }, { touch: ['entries'] }, { save() {}, render() {}, toast: (m, e, u) => { undo = u; } });
+      const edited = vault.entries[0].updatedAt; undo();
+      expect(vault.entries[0].amount, 1, 'amount restored'); expectTrue(vault.entries[0].updatedAt >= edited && vault.entries[0].updatedAt !== '2020-01-01T00:00:00.000Z', 'the undo carries a stamp at least as new as the edit');
+    });
+    test('auto-post preview: lists bills that book within two weeks (and ones already due), never ones that will not auto-post', () => {
+      const v = { entries: [], recurring: [
+        { id: 'r1', desc: 'Rent', amount: 500, day: 15, freq: 'monthly', autoPost: true, autoPostFrom: '2026-12' },
+        { id: 'r2', desc: 'Gym', amount: 30, day: 28, freq: 'monthly', autoPost: true, autoPostFrom: '2026-12' },
+        { id: 'r3', desc: 'Off', amount: 5, day: 12, freq: 'monthly' },
+        { id: 'r4', desc: 'Insurance', amount: 90, day: 12, freq: 'yearly', autoPost: true, autoPostFrom: '2026-12' }] };
+      const u = upcomingAutoPosts(v, '2026-12-10', 14);
+      expect(u.map(x => x.desc).join(), 'Rent', 'only Rent is within 14 days: Gym is 18 days away, Off is not auto, the yearly bill has no first entry'); expect(u[0].days, 5, 'in 5 days'); expect(u[0].date, '2026-12-15', 'on the 15th');
+      expect(upcomingAutoPosts(v, '2026-12-20', 14)[0].days, -5, 'already due: shown as booking when the app opens');
+    });
+    test('sondertilgung chart: the balance paths end at zero and the scenario is drawn under the baseline', () => {
+      const src = { balance: 100000, rate: 3.6, months: 120, payment: null, fee: 0, startISO: '2027-01-15' };
+      const C = sondertilgungCompare(src, { lump: { amount: 20000, from: '2027-01', every: 0 } });
+      expect(C.base.series.length, C.base.months + 1, 'one point per month plus the start'); expect(C.base.series[C.base.series.length - 1], 0, 'as it is ends at 0'); expect(C.alt.series[C.alt.series.length - 1], 0, 'scenario ends at 0');
+      expectTrue(C.alt.series.length < C.base.series.length, 'the scenario is shorter');
+      const h = sondertilgungChartHtml(C.base, C.alt, src.startISO);
+      expectTrue(h.includes('<svg') && (h.match(/<path/g) || []).length === 3 && h.includes('As it is') && h.includes('Scenario'), 'an svg with the area, the baseline and the scenario');
+    });
+    test('health cards: warnings get a Go to button and a list of the items to fix; text is escaped', () => {
+      const keep = DATA;
+      try {
+        DATA = { ...FRESH(), entries: [{ id: 'a', date: '2026-01-01', desc: '', amount: 5, type: 'expense' }, { id: 'b', date: '2026-01-02', desc: '<b>x</b>', amount: 0, type: 'expense' }, { id: 'b', date: '2026-01-03', desc: 'dup id', amount: 3, type: 'expense' }] };
+        const hc = [{ level: 'warn', text: '1 entries missing a description' }, { level: 'warn', text: 'Local changes not yet pushed to GitHub' }, { level: 'ok', text: 'fine' }];
+        hcDecorate(hc);
+        expect(hc[0].items.length, 1, 'the entry without a description'); expect(hc[0].items[0].entry, 'a', 'jumps to that entry'); expect(hc[1].act.action, 'sh-gh-push', 'push now'); expect(hc[2].items, undefined, 'ok rows stay plain');
+        const h = healthGoHtml(hc[0]);
+        expectTrue(h.includes('data-action="hc-go"') && h.includes('<details') && h.includes('Go to Entries'), 'button and drop-down');
+        const vh = [{ text: '1 duplicate entry ID' }, { text: '1 entry with zero, negative, or invalid amount' }, { text: '2 refuel odometer readings look wrong' }];
+        vhDecorate(vh);
+        expect(vh[0].items.length, 2, 'both entries sharing the id'); expect(vh[1].items.length, 1, 'the zero amount'); expect(vh[2].go.view, 'fuel', 'odometer → Fuel tab');
+        expectTrue(!healthGoHtml(vh[1]).includes('<b>x</b>') && healthGoHtml(vh[1]).includes('&lt;b&gt;'), 'record text is escaped');
       } finally { DATA = keep; }
     });
   } finally {
