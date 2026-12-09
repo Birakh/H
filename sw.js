@@ -4,7 +4,7 @@
 // only fall back to whatever was last cached when there's no connection.
 // The cache name below is stamped for the current index.html; `node release.js`
 // re-stamps it automatically whenever index.html changes. Do not edit it by hand.
-const CACHE_NAME = 'vault-finance-744eafa9';
+const CACHE_NAME = 'vault-finance-5663f63f';
 const APP_SHELL  = ['./', './index.html', './manifest.webmanifest'];
 // Third-party libraries the app depends on at runtime (currently just the Excel
 // export library). Cached separately from APP_SHELL and best-effort per-file —
