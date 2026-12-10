@@ -3080,6 +3080,11 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
         </div>
         <div id="st-note" style="font-size:11px;color:var(--ink3);margin-bottom:8px;line-height:1.5"></div>
         <div id="st-out"></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px">
+          <input type="text" id="st-name" maxlength="60" placeholder="Name this scenario (optional)" style="flex:1;min-width:160px">
+          <button class="btn xs" data-action="st-save">💾 Save this scenario</button>
+        </div>
+        <div id="st-saved"></div>
         <div style="font-size:11px;color:var(--ink3);margin-top:8px">An estimate from the current balance: monthly interest, the same payment every month, the lump sum paid right after that month's payment. Your lender's contract (allowed amounts, fees, notice) decides what is possible.</div>
       </div>
 
@@ -6164,7 +6169,7 @@ function renderDashBanners(month, act, totalInc) {
 
   // ── AUTO-POST PREVIEW: what will book itself in the next two weeks ──
   { const up = month === ymd().slice(0, 7) ? upcomingAutoPosts(DATA, ymd(), 14) : [];
-    if (up.length) banners.push(`<div class="banner"><span>⚡ <strong>Auto-posting soon</strong> — ${up.slice(0, 5).map(u => `${esc(u.desc)} ${fmt(u.amount)} <span style="color:var(--ink3)">${u.days <= 0 ? 'books when you open the app' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days (' + esc(u.date.slice(5)) + ')'}</span>`).join(' · ')}${up.length > 5 ? ` · +${up.length - 5} more` : ''} · total ${fmt(up.reduce((s, u) => s + (+u.amount || 0), 0))}</span></div>`); }
+    if (up.length) banners.push(`<div class="banner"><span>⚡ <strong>Auto-posting soon</strong> — ${up.slice(0, 5).map(u => `${esc(u.desc)} ${fmt(u.amount)} <span style="color:var(--ink3)">${u.days <= 0 ? 'books when you open the app' : u.days === 1 ? 'tomorrow' : 'in ' + u.days + ' days (' + esc(u.date.slice(5)) + ')'}</span> <button class="btn xs ghost" style="font-size:10px;padding:1px 6px" data-action="rc-skip" data-id="${esc(u.id)}" title="Do not book ${esc(u.date)}">Skip</button>`).join(' · ')}${up.length > 5 ? ` · +${up.length - 5} more` : ''} · total ${fmt(up.reduce((s, u) => s + (+u.amount || 0), 0))}</span></div>`); }
   // ── EMPTY MONTH: one click copies last month's budget ──
   if (emptyMonthCanCopy(month)) banners.push(`<div class="banner warn"><span>📅 <strong>${esc(month)}</strong> has no budget or entries yet.</span><button class="btn xs success" data-action="dash-copy-last-budget" data-month="${esc(month)}">Copy last month's budget</button></div>`);
   // ── SURPLUS SAVINGS ROLLOVER ───────────────────────────────────
@@ -7246,6 +7251,19 @@ function autoPostOnOpen() {
       toast: n => n ? `Auto-posted ${n} recurring bill${n === 1 ? '' : 's'} that fell due` : null });
   } catch (e) { console.error('Auto-post failed:', e); }
 }
+// Skip the next booking of an auto-post bill: the "last handled" pointer moves to that date, so it is not booked and the following one becomes the next. Undo gives it back.
+function skipNextAutoPost(d, id, today) {
+  const r = (d.recurring || []).find(x => x.id === id); if (!r || !r.autoPost) return null;
+  const next = recurNextDue(r, d.entries || [], today); if (!next) return null;
+  r.lastAutoPost = next; return next;
+}
+defineActions({
+  'rc-skip': t => {
+    const id = t.dataset.id, r = DATA.recurring.find(x => x.id === id), next = r && recurNextDue(r, DATA.entries, ymd());
+    if (!r || !next) return toast('Nothing to skip.', 1);
+    commit(`Skipped ${r.desc} on ${next}`, d => skipNextAutoPost(d, id, ymd()), { touch: ['recurring'], render: () => { renderRecurList(); renderDash(); } });
+  },
+});
 defineActions({
   'rc-autopost': t => {
     const id = t.dataset.id, on = !!t.checked;
@@ -7509,6 +7527,7 @@ function renderRecurList() {
       <span class="recur-badge">↻ ${freqLabel[r.freq||'monthly']}</span>
       <span class="muted" style="font-size:10px">day ${dueDay}</span>
       <label style="font-size:10px;color:var(--ink3);display:inline-flex;align-items:center;gap:3px;cursor:pointer" title="Book this automatically when the app opens on or after its due date"><input type="checkbox" ${r.autoPost ? 'checked' : ''} data-action-change="rc-autopost" data-id="${esc(r.id)}"> Auto-post on due date${r.autoPost ? ' · next ' + esc(recurNextDue(r, DATA.entries, ymd()) || '—') : ''}</label>
+      ${r.autoPost && recurNextDue(r, DATA.entries, ymd()) ? `<button class="btn xs ghost" style="font-size:10px;padding:1px 6px" data-action="rc-skip" data-id="${esc(r.id)}" title="Do not book the next one">⏭ Skip next</button>` : ''}
       <span style="font-size:10px;padding:1px 6px;border-radius:3px;${alreadyApplied?'background:var(--Gbg);color:var(--Gm)':'background:var(--Abg);color:var(--Am)'}">
         ${alreadyApplied?'✓ applied':'pending '+dueDate}
       </span>
@@ -11477,6 +11496,69 @@ function sondertilgungChartHtml(b, a, startISO) {
     + (b.series.length - 1 > a.series.length - 1 ? `<text x="${W - pr}" y="${H - 6}" font-size="10" fill="var(--ink3)" text-anchor="end">${esc(_mgMonthTxt(b.endDate))}</text>` : '')
     + `</svg><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink3);margin-top:2px"><span><span style="display:inline-block;width:14px;border-top:2px dashed var(--ink3);vertical-align:middle"></span> As it is</span><span><span style="display:inline-block;width:14px;border-top:2.5px solid var(--Gm);vertical-align:middle"></span> Scenario</span><span>Remaining balance, ${fmt(b.series[0])} at the start</span></div></div>`;
 }
+// ── Saved scenarios and the side-by-side comparison. DATA.stScenarios = [{ id, srcId, name, lump, rateShift, mode, feePct }], saved through commit() so Undo works and devices merge them by id. ──
+let _stCmp = new Set();      // ids ticked for the comparison (this session only)
+function stReadScenario(src) {
+  const num = id => _mgNum(el(id).value), amount = num('st-lump'), rate = num('st-rate'), first = src.startISO.slice(0, 7);
+  return { mode: el('st-mode').value, feePct: Math.max(0, num('st-fee') || 0),
+    lump: amount > 0 ? { amount, from: el('st-lump-date').value || first, every: el('st-repeat').value === 'yearly' ? 12 : 0 } : null,
+    rateShift: rate >= 0 && rate <= 100 ? { from: el('st-rate-date').value || first, rate } : null };
+}
+function stScenarioLabel(s) {
+  const bits = [];
+  if (s.lump && s.lump.amount > 0) bits.push(`${fmt(s.lump.amount)} in ${s.lump.from}${s.lump.every ? ', every year' : ''}`);
+  if (s.rateShift) bits.push(`rate ${_mgRate(s.rateShift.rate)} from ${s.rateShift.from}`);
+  if (s.mode === 'lower') bits.push('lower payment');
+  if (s.feePct > 0) bits.push(`${s.feePct}% fee`);
+  return bits.join(' · ') || 'no change';
+}
+function stAddScenario(d, rec) { (d.stScenarios = d.stScenarios || []).push(rec); return rec.id; }
+// cols = [{ name, scen }] (at most 3): the same loan, each scenario against "as it is".
+function stCompareHtml(src, cols) {
+  const rs = cols.slice(0, 3).map(c => ({ name: c.name, C: sondertilgungCompare(src, c.scen) })), base = rs[0].C.base;
+  const best = Math.max(...rs.filter(r => r.C.ok).map(r => r.C.netSaved));
+  const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmt(Math.abs(n)), cell = (fn, st) => rs.map(r => `<td${st ? ` style="${st(r.C)}"` : ''}>${r.C.ok ? fn(r.C) : '—'}</td>`).join('');
+  return `<div class="amort-table-wrap" style="max-height:none;margin-top:8px"><table class="amort-tbl"><thead><tr><th style="text-align:left"></th><th>As it is</th>${rs.map(r => `<th>${esc(r.name)}</th>`).join('')}</tr></thead><tbody>`
+    + `<tr><td style="text-align:left">Paid off</td><td>${base && base.endDate ? esc(_mgMonthTxt(base.endDate)) : '—'}</td>${cell(C => esc(_mgMonthTxt(C.alt.endDate)))}</tr>`
+    + `<tr><td style="text-align:left">Time saved</td><td>—</td>${cell(C => C.monthsSaved > 0 ? _mgSpan(C.monthsSaved) + ' sooner' : C.monthsSaved < 0 ? _mgSpan(-C.monthsSaved) + ' later' : 'same end date')}</tr>`
+    + `<tr><td style="text-align:left">Total interest</td><td>${fmt(base.totalInterest)}</td>${cell(C => fmt(C.alt.totalInterest))}</tr>`
+    + `<tr><td style="text-align:left">Interest saved</td><td>—</td>${cell(C => sg(C.interestSaved), C => `color:${C.interestSaved > 0 ? 'var(--Gm)' : C.interestSaved < 0 ? 'var(--Rm)' : 'inherit'}`)}</tr>`
+    + `<tr><td style="text-align:left">Prepayment fees</td><td>${fmt(0)}</td>${cell(C => fmt(C.alt.prepayFees))}</tr>`
+    + `<tr><td style="text-align:left"><b>Net saved</b></td><td>—</td>${cell(C => '<b>' + sg(C.netSaved) + '</b>', C => C.netSaved === best && best > 0 ? 'color:var(--Gm)' : '')}</tr>`
+    + `<tr><td style="text-align:left">Monthly payment at the end</td><td>${fmt(base.finalPayment)}</td>${cell(C => fmt(C.alt.finalPayment))}</tr></tbody></table></div>`;
+}
+function renderStSaved(src) {
+  const box = el('st-saved'); if (!box) return;
+  const mine = (DATA.stScenarios || []).filter(s => s.srcId === src.id);
+  _stCmp = new Set([..._stCmp].filter(id => mine.some(s => s.id === id)));
+  const live = stReadScenario(src), cols = [];
+  if (live.lump || live.rateShift) cols.push({ name: 'Inputs now', scen: live });
+  mine.filter(s => _stCmp.has(s.id)).forEach(s => cols.push({ name: s.name, scen: s }));
+  box.innerHTML = (mine.length ? `<div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 6px">Saved scenarios · tick up to 3 to compare</div>`
+      + mine.map(s => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:.5px solid var(--bdr);font-size:12px"><label style="display:flex;gap:6px;align-items:center;flex:1;min-width:0;cursor:pointer"><input type="checkbox" ${_stCmp.has(s.id) ? 'checked' : ''} data-action-change="st-cmp" data-id="${esc(s.id)}"><span><b>${esc(s.name)}</b> <span style="color:var(--ink3)">${esc(stScenarioLabel(s))}</span></span></label><button class="btn xs ghost" data-action="st-load" data-id="${esc(s.id)}">Load</button><button class="btn xs ghost" data-action="st-del" data-id="${esc(s.id)}">Delete</button></div>`).join('') : '')
+    + (cols.length >= 2 ? stCompareHtml(src, cols) + (cols.length > 3 ? '<div style="font-size:11px;color:var(--ink3);margin-top:4px">Showing the first 3 columns.</div>' : '') : '');
+}
+defineActions({
+  'st-save': () => {
+    const srcs = sondertilgungSources(DATA, DATA.mortgage ? mortgageLiveIndex(DATA.mortgage) : undefined), src = srcs.find(s => s.id === el('st-src').value) || srcs[0];
+    if (!src) return;
+    const sc = stReadScenario(src);
+    if (!sc.lump && !sc.rateShift) return toast('Enter a lump sum or a new rate first.', 1);
+    if ((DATA.stScenarios || []).length >= 20) return toast('20 saved scenarios is the limit — delete one first.', 1);
+    const name = (el('st-name').value || '').trim().slice(0, 60) || stScenarioLabel(sc).slice(0, 60);
+    commit('Saved scenario', d => stAddScenario(d, { id: uid(), srcId: src.id, name, lump: sc.lump, rateShift: sc.rateShift, mode: sc.mode, feePct: sc.feePct }), { touch: ['stScenarios'], render: renderSondertilgung });
+    el('st-name').value = '';
+  },
+  'st-del': t => { commit('Deleted scenario', d => { d.stScenarios = (d.stScenarios || []).filter(s => s.id !== t.dataset.id); }, { touch: ['stScenarios'], render: renderSondertilgung }); },
+  'st-load': t => {
+    const s = (DATA.stScenarios || []).find(x => x.id === t.dataset.id); if (!s) return;
+    const put = (id, v) => { const e = el(id); if (e) e.value = v; };
+    put('st-lump', s.lump ? s.lump.amount : ''); put('st-lump-date', s.lump ? s.lump.from : ''); put('st-repeat', s.lump && s.lump.every ? 'yearly' : 'once');
+    put('st-rate', s.rateShift ? s.rateShift.rate : ''); put('st-rate-date', s.rateShift ? s.rateShift.from : ''); put('st-fee', s.feePct || ''); put('st-mode', s.mode || 'shorten');
+    renderSondertilgung();
+  },
+  'st-cmp': t => { if (t.checked) _stCmp.add(t.dataset.id); else _stCmp.delete(t.dataset.id); renderSondertilgung(); },
+});
 function renderSondertilgung() {
   const box = el('st-card'); if (!box) return;
   const srcs = sondertilgungSources(DATA, DATA.mortgage ? mortgageLiveIndex(DATA.mortgage) : undefined);
@@ -11485,6 +11567,7 @@ function renderSondertilgung() {
   if (sel.dataset.sig !== sig) { const keep = sel.value; sel.innerHTML = srcs.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join(''); sel.dataset.sig = sig; if (srcs.some(s => s.id === keep)) sel.value = keep; }
   const src = srcs.find(s => s.id === sel.value) || srcs[0], first = src.startISO.slice(0, 7);
   ['st-lump-date', 'st-rate-date'].forEach(id => { const e = el(id); if (e && !e.value) e.value = first; });
+  renderStSaved(src);
   const num = id => _mgNum(el(id).value), amount = num('st-lump'), rate = num('st-rate'), out = el('st-out');
   el('st-note').textContent = `From ${fmt(src.balance)} at ${_mgRate(src.rate)}${src.months > 0 ? `, ${_mgSpan(src.months)} left` : ', no term set'}${src.payment ? `, paying ${fmt(src.payment)} a month` : ''}. A rate change applies from the month you pick.`;
   const scen = { mode: el('st-mode').value, feePct: Math.max(0, num('st-fee') || 0),
@@ -14450,11 +14533,29 @@ function detectPriceCreep(entries, today) {
   });
   return out.sort((a, b) => b.diff - a.diff);
 }
+// The recurring template that belongs to a merchant (same description; income templates are never touched).
+function creepTemplate(recurring, name) {
+  const k = String(name || '').trim().toLowerCase();
+  return (recurring || []).find(r => r.type !== 'income' && String(r.desc || '').trim().toLowerCase() === k) || null;
+}
+function applyCreepPrice(d, id, amount) {
+  const r = (d.recurring || []).find(x => x.id === id); if (!r || !(amount > 0)) return false;
+  r.amount = amount; r.formula = null;        // a formula would override the new amount
+  return true;
+}
+defineActions({
+  'creep-update': t => {
+    const id = t.dataset.id, amt = Math.round(parseFloat(t.dataset.amount) * 100) / 100;
+    if (!(amt > 0)) return;
+    commit('Updated recurring amount', d => applyCreepPrice(d, id, amt), { touch: ['recurring'], render: () => { renderSubscriptions(); renderRecurList(); } });
+  },
+});
 function priceCreepHtml(list) {
   if (!list.length) return '';
   return `<div style="margin-bottom:12px;padding:10px 12px;background:var(--Abg);color:var(--Am);border-radius:var(--rs);font-size:12px">
     <div style="font-weight:600;margin-bottom:4px">📈 Price creep — latest charge is above the 3-month average</div>
-    ${list.slice(0, 6).map(c => `<div>${esc(c.name)} · ${fmt(c.latest)} vs avg ${fmt(c.avg)} (+${fmt(c.diff)}, +${c.pct}%)</div>`).join('')}</div>`;
+    ${list.slice(0, 6).map(c => { const tp = creepTemplate(DATA.recurring, c.name);
+      return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:3px">${esc(c.name)} · ${fmt(c.latest)} vs avg ${fmt(c.avg)} (+${fmt(c.diff)}, +${c.pct}%)${tp ? (Math.abs(tp.amount - c.latest) >= 0.005 ? ` <button class="btn xs" data-action="creep-update" data-id="${esc(tp.id)}" data-amount="${c.latest}">Update recurring to ${fmt(c.latest)}</button>` : ` <span style="color:var(--ink3)">recurring already ${fmt(tp.amount)}</span>`) : ''}</div>`; }).join('')}</div>`;
 }
 function renderSubscriptions() {
   const container = el('d-subscriptions'); if (!container) return;
@@ -23717,6 +23818,39 @@ function runSmokeTest() {
         expectTrue(!healthGoHtml(vh[1]).includes('<b>x</b>') && healthGoHtml(vh[1]).includes('&lt;b&gt;'), 'record text is escaped');
       } finally { DATA = keep; }
     });
+    test('skip next auto-post: the next booking is skipped, the following one is next, Undo gives it back', () => {
+      const v = { entries: [], recurring: [{ id: 'r1', desc: 'Rent', amount: 500, type: 'expense', category: 'needs', day: 15, freq: 'monthly', autoPost: true, autoPostFrom: '2026-12' }] };
+      expect(recurNextDue(v.recurring[0], v.entries, '2026-12-10'), '2026-12-15', 'next is the 15th');
+      let undo = null; const w = { entries: [], recurring: [{ ...v.recurring[0] }] };
+      commitCore(() => w, 'skip', d => skipNextAutoPost(d, 'r1', '2026-12-10'), { touch: ['recurring'] }, { save() {}, render() {}, toast: (m, e, u) => { undo = u; } });
+      expect(w.recurring[0].lastAutoPost, '2026-12-15', 'committed through commit()');
+      expect(autoPostDue(w, '2026-12-16'), 0, 'nothing is booked for the skipped date'); expect(recurNextDue(w.recurring[0], w.entries, '2026-12-16'), '2027-01-15', 'January is next now');
+      undo(); expect(w.recurring[0].lastAutoPost, undefined, 'Undo gives the booking back'); expect(autoPostDue(w, '2026-12-16'), 1, 'and it books again');
+      expect(skipNextAutoPost({ recurring: [{ id: 'x', autoPost: false }], entries: [] }, 'x', '2026-12-10'), null, 'not an auto-post bill: nothing to skip');
+    });
+    test('price creep → update recurring: finds the merchant template, writes the new amount, clears a formula; Undo restores', () => {
+      const rec = [{ id: 'n1', desc: 'Netflix', amount: 12.99, type: 'expense', formula: '=12+0.99' }, { id: 'p', desc: 'Salary', amount: 1, type: 'income' }];
+      expect(creepTemplate(rec, ' netflix ').id, 'n1', 'matched by description'); expect(creepTemplate(rec, 'Salary'), null, 'income templates are never touched');
+      const w = { recurring: rec.map(r => ({ ...r })) }; let undo = null;
+      commitCore(() => w, 'u', d => applyCreepPrice(d, 'n1', 15.99), { touch: ['recurring'] }, { save() {}, render() {}, toast: (m, e, u) => { undo = u; } });
+      expect(w.recurring[0].amount + '|' + w.recurring[0].formula, '15.99|null', 'new amount, formula cleared'); undo();
+      expect(w.recurring[0].amount + '|' + w.recurring[0].formula, '12.99|=12+0.99', 'Undo restores both');
+      const keep = DATA;
+      try { DATA = { ...FRESH(), recurring: rec }; const h = priceCreepHtml([{ name: 'Netflix', latest: 15.99, avg: 12.99, diff: 3, pct: 23 }]); expectTrue(h.includes('creep-update') && h.includes('data-id="n1"'), 'the card offers the update'); }
+      finally { DATA = keep; }
+    });
+    test('sondertilgung scenarios: saved through commit (Undo works), merged by id, compared side by side', () => {
+      const v = {}; let undo = null;
+      commitCore(() => v, 'save', d => stAddScenario(d, { id: 's1', srcId: 'mortgage', name: 'Big lump', lump: { amount: 20000, from: '2027-01', every: 0 }, rateShift: null, mode: 'shorten', feePct: 0 }), { touch: ['stScenarios'] }, { save() {}, render() {}, toast: (m, e, u) => { undo = u; } });
+      expect(v.stScenarios.length, 1, 'saved'); expectTrue(!!v.stScenarios[0].updatedAt, 'stamped for the merge'); undo(); expect((v.stScenarios || []).length, 0, 'Undo removes it');
+      const m = mergeVaultData({ ...FRESH(), stScenarios: [{ id: 'a', name: 'old', updatedAt: '2026-01-01T00:00:00Z' }] }, { ...FRESH(), stScenarios: [{ id: 'a', name: 'new', updatedAt: '2026-02-01T00:00:00Z' }, { id: 'b', name: 'other' }] });
+      expect(m.stScenarios.length, 2, 'union by id'); expect(m.stScenarios.find(s => s.id === 'a').name, 'new', 'the newer edit wins');
+      expect('stScenarios' in mergeVaultData(FRESH(), FRESH()), false, 'no key added when neither device has any');
+      const src = { balance: 100000, rate: 3.6, months: 120, payment: null, fee: 0, startISO: '2027-01-15' };
+      const html = stCompareHtml(src, [{ name: 'Lump', scen: { lump: { amount: 20000, from: '2027-01', every: 0 } } }, { name: 'Yearly', scen: { lump: { amount: 5000, from: '2027-06', every: 12 } } }]);
+      expectTrue(html.includes('Lump') && html.includes('Yearly') && html.includes('As it is') && html.includes('Net saved'), 'both scenarios next to the baseline');
+      expectTrue(stScenarioLabel({ lump: { amount: 5000, from: '2027-06', every: 12 }, rateShift: { from: '2028-01', rate: 5 } }).includes('every year'), 'readable label');
+    });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
   }
@@ -23802,6 +23936,8 @@ function mergeVaultData(local, remote) {
     new Set([...Object.keys(R), ...Object.keys(L)]).forEach(c => { const a = L[c], b = R[c]; o[c] = !b || (a && String(a.ts) >= String(b.ts)) ? a : b; });
     merged.lastFxRates = o;
   }
+  // Saved Sondertilgung scenarios (optional): unioned by id, the newer edit of the same one wins; nothing is added when neither device has any.
+  if (local.stScenarios || remote.stScenarios) merged.stScenarios = mergeById(local.stScenarios, remote.stScenarios);
   // Debts (optional): unioned by id like the other lists, so a debt added on another device is not lost; the local copy of a debt wins.
   if (local.debts || remote.debts) merged.debts = mergeById(local.debts, remote.debts);
   // Tag budgets (optional): unioned by tag, the local copy of a tag wins (a budget removed here can come back from a device that still has it).
