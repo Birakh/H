@@ -3479,6 +3479,20 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
         </div>
       </div>
 
+      <!-- ── Trip & pass calculator: is a ticket or pass worth it? ── -->
+      <div class="card" id="trip-card">
+        <div class="card-title">Trip &amp; pass calculator <span style="font-weight:400;font-size:11px;color:var(--ink3);text-transform:none;letter-spacing:0">is a ticket or pass worth it? works for any route or habit</span></div>
+        <div style="font-size:12px;color:var(--ink2);line-height:1.55;margin-bottom:10px">Compare paying per trip, a day / week / month / year pass, and driving (or any other way) for the same route. Prices are for <b>one way</b>. Do not know a price yet? Leave it empty and that option waits until you do. Nothing is looked up online; you enter the prices.</div>
+        <div id="trip-form"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px">
+          <button class="btn xs ghost" data-action="trip-add">+ Add option</button>
+          <button class="btn xs ghost" data-action="trip-reset">Reset</button>
+          <button class="btn xs" data-action="trip-save">💾 Save this comparison</button>
+        </div>
+        <div id="trip-out"></div>
+        <div id="trip-saved"></div>
+      </div>
+
       <!-- ── Seasonal efficiency chart ── -->
       <div class="card">
         <div class="card-title">Seasonal efficiency
@@ -18673,6 +18687,140 @@ function applyGoalAutoFill() {
 // ══════════════════════════════════════════
 // COST PER KM VS PUBLIC TRANSPORT
 // ══════════════════════════════════════════
+// ══════════════════════════════════════════
+// TRIP & PASS CALCULATOR — is a ticket or pass worth it, against paying per trip, driving, or any other way?
+// plan   = { name, km (one way), round (bool), perMonth (journeys a month: one-way trips, or round trips when `round`), opts: [...] }
+// option = { name, kind: 'trip' (a price per one-way trip) | 'km' (a price per km, e.g. the car) | 'pass' (a price per day / week / month / year, unlimited trips),
+//            price, perKm, period, extra (per one-way trip: parking, toll, last mile), fixed (per month) }
+// Every option is a straight line, cost a month = a + b × journeys, so the break-even points are exact. A day pass is counted once per journey; a week is 52/12 a month.
+// ══════════════════════════════════════════
+const TRIP_PERIOD_MONTHS = { week: 12 / 52, month: 1, year: 12 };   // how many months one period of a pass covers
+const TRIP_COLORS = ['var(--Gm)', 'var(--Bm)', 'var(--Am)', 'var(--Rm)', '#8a63d2', '#2aa7a0'];
+function tripLine(o, plan) {
+  const legs = plan.round ? 2 : 1, km = +plan.km || 0, extra = +o.extra || 0, fixed = +o.fixed || 0, price = +o.price || 0;
+  if (o.kind === 'trip') return price > 0 ? { a: fixed, b: legs * (price + extra) } : null;
+  if (o.kind === 'km') return +o.perKm > 0 && km > 0 ? { a: fixed, b: legs * (+o.perKm * km + extra) } : null;
+  if (o.kind === 'pass' && price > 0) return o.period === 'day' ? { a: fixed, b: legs * extra + price } : { a: fixed + price / (TRIP_PERIOD_MONTHS[o.period] || 1), b: legs * extra };
+  return null;
+}
+function tripCosts(plan) {
+  const J = +plan.perMonth > 0 ? +plan.perMonth : 0, legs = plan.round ? 2 : 1;
+  const rows = (plan.opts || []).map((o, i) => {
+    const L = tripLine(o, plan); if (!L) return { i, o, ok: false };
+    const monthly = L.a + L.b * J;
+    return { i, o, ok: true, a: L.a, b: L.b, monthly, perYear: monthly * 12, perJourney: J > 0 ? monthly / J : null, perLeg: J > 0 ? monthly / (J * legs) : null };
+  });
+  const ok = rows.filter(r => r.ok);
+  return { rows, J, legs, cheapest: ok.length ? ok.reduce((m, r) => r.monthly < m.monthly ? r : m) : null };
+}
+// P beats Q from n journeys a month when P has the higher fixed part and the lower part per journey.
+function tripBreakEvens(rows) {
+  const ok = rows.filter(r => r.ok), out = [];
+  ok.forEach(p => ok.forEach(q => { if (p !== q && p.a > q.a && p.b < q.b) out.push({ cheap: p.o.name, other: q.o.name, from: Math.max(1, Math.ceil((p.a - q.a) / (q.b - p.b) - 1e-9)) }); }));
+  return out;
+}
+function tripYearlyVsMonthly(opts) {
+  const pass = (p) => (opts || []).filter(o => o.kind === 'pass' && o.period === p && +o.price > 0), out = [];
+  pass('year').forEach(y => pass('month').forEach(m => out.push({ year: y.name, month: m.name, saves: Math.round((12 * m.price - y.price) * 100) / 100, months: Math.ceil(y.price / m.price - 1e-9) })));
+  return out;
+}
+function tripChartHtml(plan, C) {
+  const ok = C.rows.filter(r => r.ok); if (!ok.length) return '';
+  const xmax = Math.max(10, Math.ceil(Math.max(C.J, 1) * 2)), W = 600, H = 190, pl = 44, pr = 10, pt = 10, pb = 26, ymax = Math.max(...ok.map(r => r.a + r.b * xmax), 1);
+  const X = j => pl + (W - pl - pr) * (j / xmax), Y = v => pt + (H - pt - pb) * (1 - v / ymax);
+  return `<div style="margin-top:12px"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Cost a month against journeys a month, one line per option">`
+    + `<line x1="${pl}" y1="${Y(0)}" x2="${W - pr}" y2="${Y(0)}" stroke="var(--bdr)"/><line x1="${pl}" y1="${pt}" x2="${pl}" y2="${Y(0)}" stroke="var(--bdr)"/>`
+    + `<text x="${pl - 4}" y="${pt + 8}" font-size="10" fill="var(--ink3)" text-anchor="end">${esc(fmt(ymax))}</text><text x="${pl - 4}" y="${Y(0)}" font-size="10" fill="var(--ink3)" text-anchor="end">0</text>`
+    + [0, xmax / 2, xmax].map(j => `<text x="${X(j).toFixed(1)}" y="${H - 8}" font-size="10" fill="var(--ink3)" text-anchor="${j === 0 ? 'start' : j === xmax ? 'end' : 'middle'}">${Math.round(j)}</text>`).join('')
+    + ok.map((r, k) => `<path d="M${X(0).toFixed(1)},${Y(r.a).toFixed(1)} L${X(xmax).toFixed(1)},${Y(r.a + r.b * xmax).toFixed(1)}" fill="none" stroke="${TRIP_COLORS[r.i % TRIP_COLORS.length]}" stroke-width="2.5"${r === C.cheapest ? '' : ' opacity=".8"'}/>`).join('')
+    + (C.J > 0 ? `<line x1="${X(C.J).toFixed(1)}" y1="${pt}" x2="${X(C.J).toFixed(1)}" y2="${Y(0)}" stroke="var(--ink3)" stroke-dasharray="4 3"/><text x="${X(C.J).toFixed(1)}" y="${pt + 8}" font-size="10" fill="var(--ink3)" dx="4">you</text>` : '')
+    + `</svg><div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--ink3);margin-top:2px">${ok.map(r => `<span><span style="display:inline-block;width:14px;border-top:2.5px solid ${TRIP_COLORS[r.i % TRIP_COLORS.length]};vertical-align:middle"></span> ${esc(r.o.name || 'Option ' + (r.i + 1))}</span>`).join('')}<span>cost a month · journeys a month →</span></div></div>`;
+}
+function tripResultsHtml(plan) {
+  const C = tripCosts(plan), ok = C.rows.filter(r => r.ok), waiting = C.rows.filter(r => !r.ok), unit = plan.round ? 'round trips' : 'one-way trips', nm = r => r.o.name || 'Option ' + (r.i + 1);
+  if (!(C.J > 0)) return '<div style="font-size:12px;color:var(--ink3)">Enter how many trips you make a month.</div>';
+  if (!ok.length) return '<div style="font-size:12px;color:var(--ink3)">Enter at least one price (or a cost per km and the distance) to compare.</div>';
+  const sorted = [...ok].sort((x, y) => x.monthly - y.monthly), c = C.cheapest, next = sorted[1];
+  const be = tripBreakEvens(C.rows), yv = tripYearlyVsMonthly(plan.opts);
+  return `<div style="font-size:13px;line-height:1.5;margin-bottom:8px"><b>${esc(nm(c))}</b> is the cheapest at ${C.J} ${unit} a month: <b>${fmt(c.monthly)}</b> a month (${fmt(c.perYear)} a year)${next ? `, ${fmt(next.monthly - c.monthly)} a month less than ${esc(nm(next))}` : ''}.</div>`
+    + `<div class="amort-table-wrap" style="max-height:none"><table class="amort-tbl"><thead><tr><th style="text-align:left">Option</th><th>One way</th><th>Per ${plan.round ? 'round trip' : 'trip'}</th><th>Per month</th><th>Per year</th></tr></thead><tbody>`
+    + sorted.map(r => `<tr${r === c ? ' style="background:var(--Gbg)"' : ''}><td style="text-align:left">${esc(nm(r))}${r === c ? ' ✓' : ''}</td><td>${fmt(r.perLeg)}</td><td>${fmt(r.perJourney)}</td><td>${fmt(r.monthly)}</td><td>${fmt(r.perYear)}</td></tr>`).join('')
+    + `</tbody></table></div>`
+    + (be.length ? `<div style="font-size:12px;color:var(--ink2);margin-top:8px"><b>Break-even</b>${be.map(b => `<div>• ${esc(b.cheap)} beats ${esc(b.other)} from <b>${b.from}</b> ${unit} a month ${C.J >= b.from ? '<span style="color:var(--Gm)">(you are above that)</span>' : '<span style="color:var(--Am)">(you are below that)</span>'}</div>`).join('')}</div>` : '')
+    + (yv.length ? `<div style="font-size:12px;color:var(--ink2);margin-top:6px"><b>Yearly or monthly pass?</b>${yv.map(v => v.saves > 0 ? `<div>• ${esc(v.year)} saves ${fmt(v.saves)} a year against 12 × ${esc(v.month)}; it pays off if you keep it at least <b>${v.months}</b> months (it is paid up front).</div>` : `<div>• ${esc(v.year)} costs no less than 12 × ${esc(v.month)}, so there is no saving.</div>`).join('')}</div>` : '')
+    + (waiting.length ? `<div style="font-size:11px;color:var(--ink3);margin-top:6px">Waiting for a price: ${waiting.map(r => esc(nm(r)) + (r.o.kind === 'km' && !(+plan.km > 0) ? ' (needs the distance)' : '')).join(', ')}.</div>` : '')
+    + tripChartHtml(plan, C)
+    + `<div style="font-size:11px;color:var(--ink3);margin-top:6px">A day pass is counted once per journey; a week pass is 52/12 a month; a yearly pass is its price ÷ 12 (paid up front). The car's cost per km does not include depreciation unless you enter it.</div>`;
+}
+const tripNum = v => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : null; };
+function tripCar() { try { const r = carCostPerKm(DATA, '12m', ymd()); return r.status === 'ok' && r.perKm > 0 ? { perKm: r.perKm, fuelPerKm: r.fuelPerKm } : null; } catch { return null; } }
+function tripDefaultPlan() {
+  const car = tripCar(), mp = DATA.fuelSettings && +DATA.fuelSettings.transitMonthly > 0 ? +DATA.fuelSettings.transitMonthly : null;
+  return { name: '', km: null, round: false, perMonth: 8, opts: [
+    { kind: 'trip', name: 'Single ticket', price: null },
+    { kind: 'pass', name: 'Monthly pass', period: 'month', price: mp },
+    { kind: 'pass', name: 'Yearly pass', period: 'year', price: null },
+    { kind: 'km', name: 'Car', perKm: car ? Math.round(car.perKm * 1000) / 1000 : null }] };
+}
+function tripFormHtml(plan, car) {
+  const num = (i, f, v, ph, w) => `<input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : esc(String(v))}" placeholder="${esc(ph)}" style="width:${w}px;font-family:var(--mono);font-size:13px" data-i="${i}" data-f="${f}" data-action-input="trip-field">`;
+  const sel = (i, f, v, opts) => `<select data-i="${i}" data-f="${f}" data-action-change="trip-field" style="font-size:13px">${opts.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const lbl = t => `<span style="font-size:11px;color:var(--ink3)">${esc(t)}</span>`;
+  const head = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">`
+    + `<div>${lbl('Route (optional name)')}<br><input type="text" maxlength="60" value="${esc(plan.name || '')}" placeholder="e.g. Home → Vienna" style="width:180px" data-i="plan" data-f="name" data-action-input="trip-field"></div>`
+    + `<div>${lbl('Distance one way (km)')}<br>${num('plan', 'km', plan.km, '60', 90)}</div>`
+    + `<div>${lbl('Trip type')}<br>${sel('plan', 'round', plan.round ? 'round' : 'one', [['one', 'One way'], ['round', 'Round trip']])}</div>`
+    + `<div>${lbl(plan.round ? 'Round trips a month' : 'One-way trips a month')}<br>${num('plan', 'perMonth', plan.perMonth, '8', 90)}</div></div>`;
+  const rows = (plan.opts || []).map((o, i) => `<div style="border:.5px solid var(--bdr);border-radius:var(--rsm);padding:8px 10px;margin-bottom:8px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">`
+    + `<div>${lbl('Name')}<br><input type="text" maxlength="40" value="${esc(o.name || '')}" style="width:130px" data-i="${i}" data-f="name" data-action-input="trip-field"></div>`
+    + `<div>${lbl('Kind')}<br>${sel(i, 'kind', o.kind, [['trip', 'Ticket per trip'], ['pass', 'Pass'], ['km', 'Per km (car, taxi…)']])}</div>`
+    + (o.kind === 'pass' ? `<div>${lbl('Valid for')}<br>${sel(i, 'period', o.period || 'month', [['day', 'a day'], ['week', 'a week'], ['month', 'a month'], ['year', 'a year']])}</div>` : '')
+    + `<div>${lbl(o.kind === 'trip' ? 'Price per one-way trip (€)' : o.kind === 'km' ? 'Cost per km (€)' : 'Pass price (€)')}<br>${num(i, o.kind === 'km' ? 'perKm' : 'price', o.kind === 'km' ? o.perKm : o.price, o.kind === 'km' ? '0.30' : '0', 90)}</div>`
+    + `<div>${lbl('Extra per one-way trip (€)')}<br>${num(i, 'extra', o.extra, 'parking, toll…', 110)}</div>`
+    + `<div>${lbl('Fixed per month (€)')}<br>${num(i, 'fixed', o.fixed, '0', 90)}</div>`
+    + `<button class="btn xs ghost" data-action="trip-del" data-i="${i}" title="Remove this option" aria-label="Remove this option">✕</button></div>`
+    + (o.kind === 'km' && car ? `<div style="margin-top:6px;font-size:11px;color:var(--ink3)">🚗 From your fuel log (last 12 months): <button class="btn xs ghost" data-action="trip-car" data-i="${i}" data-mode="true">true cost ${car.perKm.toFixed(3)} €/km</button> <button class="btn xs ghost" data-action="trip-car" data-i="${i}" data-mode="fuel">fuel only ${car.fuelPerKm.toFixed(3)} €/km</button></div>` : '')
+    + `</div>`).join('');
+  return head + rows;
+}
+let _trip = null;
+function tripRebuild() { const f = el('trip-form'); if (f) { f.innerHTML = tripFormHtml(_trip, tripCar()); f.dataset.built = '1'; } renderTripResults(); }
+function renderTripResults() { const o = el('trip-out'); if (o && _trip) o.innerHTML = tripResultsHtml(_trip); }
+function renderTripSaved() {
+  const box = el('trip-saved'); if (!box) return;
+  const list = DATA.tripPlans || [];
+  box.innerHTML = list.length ? `<div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 6px">Saved comparisons</div>`
+    + list.map(p => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:.5px solid var(--bdr);font-size:12px"><span style="flex:1;min-width:0"><b>${esc(p.name)}</b> <span style="color:var(--ink3)">${p.km ? esc(String(p.km)) + ' km · ' : ''}${esc(String(p.perMonth || ''))} ${p.round ? 'round trips' : 'trips'} a month · ${(p.opts || []).length} options</span></span><button class="btn xs ghost" data-action="trip-load" data-id="${esc(p.id)}">Load</button><button class="btn xs ghost" data-action="trip-del-plan" data-id="${esc(p.id)}">Delete</button></div>`).join('') : '';
+}
+function renderTripCalc() {
+  if (!el('trip-form')) return;
+  if (!_trip) _trip = tripDefaultPlan();
+  if (!el('trip-form').dataset.built) tripRebuild(); else renderTripResults();
+  renderTripSaved();
+}
+defineActions({
+  'trip-field': t => {
+    const d = t.dataset; if (!_trip) return;
+    let v = t.type === 'number' ? tripNum(t.value) : t.value;
+    if (d.i === 'plan') { if (d.f === 'round') v = v === 'round'; _trip[d.f] = v; }
+    else { const o = _trip.opts[+d.i]; if (!o) return; o[d.f] = v; if (d.f === 'kind' && v === 'km' && !(+o.perKm > 0)) { const car = tripCar(); if (car) o.perKm = Math.round(car.perKm * 1000) / 1000; } }
+    if (d.f === 'kind' || d.f === 'round') tripRebuild(); else renderTripResults();
+  },
+  'trip-add': () => { if (!_trip) return; if (_trip.opts.length >= 6) return toast('6 options is the limit.', 1); _trip.opts.push({ kind: 'trip', name: 'Option ' + (_trip.opts.length + 1), price: null }); tripRebuild(); },
+  'trip-del': t => { if (_trip) { _trip.opts.splice(+t.dataset.i, 1); tripRebuild(); } },
+  'trip-reset': () => { _trip = tripDefaultPlan(); tripRebuild(); },
+  'trip-car': t => { const car = tripCar(), o = _trip && _trip.opts[+t.dataset.i]; if (!car || !o) return; o.perKm = Math.round((t.dataset.mode === 'fuel' ? car.fuelPerKm : car.perKm) * 1000) / 1000; tripRebuild(); },
+  'trip-save': () => {
+    if (!_trip) return;
+    if (!_trip.opts.some(o => tripLine(o, _trip))) return toast('Enter at least one price first.', 1);
+    if ((DATA.tripPlans || []).length >= 20) return toast('20 saved comparisons is the limit — delete one first.', 1);
+    const rec = { id: uid(), ..._trip, opts: structuredClone(_trip.opts), name: (_trip.name || '').trim().slice(0, 60) || (_trip.km ? _trip.km + ' km trip' : 'Trip') };
+    commit('Saved trip comparison', d => { (d.tripPlans = d.tripPlans || []).push(rec); }, { touch: ['tripPlans'], render: renderTripSaved });
+  },
+  'trip-load': t => { const p = (DATA.tripPlans || []).find(x => x.id === t.dataset.id); if (!p) return; const { id, updatedAt, ...plan } = structuredClone(p); _trip = plan; tripRebuild(); },
+  'trip-del-plan': t => { commit('Deleted trip comparison', d => { d.tripPlans = (d.tripPlans || []).filter(p => p.id !== t.dataset.id); }, { touch: ['tripPlans'], render: renderTripSaved }); },
+});
+
 function renderTransitComparison() {
   const wrap = el('fuel-transit-compare'); if (!wrap) return;
   const pairs = _fullTankPairs(DATA.fuel||[]);
@@ -19879,6 +20027,7 @@ function renderFuel() {
   renderHybridStats(all);
   renderFuelPredictor();
   renderTransitComparison();
+  try { renderTripCalc(); } catch (e) { console.error('Trip calculator failed:', e); }   // must never break the Fuel tab
   renderFuelSeasonal();
   renderFuelChart(all);
 
@@ -23851,6 +24000,33 @@ function runSmokeTest() {
       expectTrue(html.includes('Lump') && html.includes('Yearly') && html.includes('As it is') && html.includes('Net saved'), 'both scenarios next to the baseline');
       expectTrue(stScenarioLabel({ lump: { amount: 5000, from: '2027-06', every: 12 }, rateShift: { from: '2028-01', rate: 5 } }).includes('every year'), 'readable label');
     });
+    test('trip & pass calculator: exact monthly costs and break-evens for tickets, passes and a car; waiting options are left out', () => {
+      const mk = (over) => ({ km: 50, round: false, perMonth: 10, opts: [
+        { kind: 'trip', name: 'Ticket', price: 12 }, { kind: 'pass', name: 'Month', period: 'month', price: 120 }, { kind: 'pass', name: 'Year', period: 'year', price: 1200 },
+        { kind: 'km', name: 'Car', perKm: 0.3 }], ...over });
+      const C = tripCosts(mk());
+      expect(C.rows.map(r => Math.round(r.monthly)).join(), '120,120,100,150', 'ticket 10 × 12, month 120, year 1200 ÷ 12, car 10 × 0.3 × 50'); expect(C.cheapest.o.name, 'Year', 'the yearly pass is cheapest at 10 trips');
+      expectClose(C.rows[0].perLeg, 12, 1e-9, 'one-way cost of the ticket'); expectClose(C.rows[3].perLeg, 15, 1e-9, 'one-way cost of the car (50 km × 0.30)');
+      const be = tripBreakEvens(C.rows), f = (a, b) => be.find(x => x.cheap === a && x.other === b);
+      expect(f('Month', 'Ticket').from, 10, 'monthly pass beats the ticket from 10 trips'); expect(f('Month', 'Car').from, 8, 'and the car from 8'); expect(f('Year', 'Ticket').from, 9, 'yearly from 9 (100 ÷ 12 = 8.33)'); expect(f('Year', 'Car').from, 7, 'yearly beats the car from 7');
+      expect(tripYearlyVsMonthly(mk().opts)[0].saves + '|' + tripYearlyVsMonthly(mk().opts)[0].months, '240|10', 'yearly saves 240 and pays off after 10 months');
+      expect(tripCosts(mk({ round: true })).rows[0].monthly, 240, 'round trip doubles the ticket cost'); expect(tripCosts(mk({ round: true })).rows[1].monthly, 120, 'but not the pass');
+      expect(tripCosts(mk({ opts: [{ kind: 'pass', period: 'day', price: 8, name: 'Day' }] })).rows[0].monthly, 80, 'a day pass is counted once per journey (10 × 8)');
+      expectClose(tripCosts(mk({ opts: [{ kind: 'pass', period: 'week', price: 30, name: 'Week' }] })).rows[0].monthly, 130, 1e-9, 'a week pass is 52/12 a month');
+      expect(tripCosts(mk({ opts: [{ kind: 'trip', price: 12, extra: 3, fixed: 20 }] })).rows[0].monthly, 170, 'extra per trip and a fixed monthly part are added (10 × 15 + 20)');
+      const w = tripCosts(mk({ opts: [{ kind: 'trip', name: 'T', price: null }, { kind: 'km', name: 'C', perKm: 0.3 }], km: null }));
+      expectTrue(w.rows.every(r => !r.ok) && w.cheapest === null, 'no price, or no distance for a per-km option: waiting, not guessed');
+      expectTrue(tripResultsHtml(mk()).includes('Year') && tripResultsHtml(mk()).includes('Break-even') && tripChartHtml(mk(), C).includes('<svg'), 'the results show the winner, the break-evens and a chart');
+      expectTrue(!tripResultsHtml(mk({ opts: [{ kind: 'trip', name: '<b>x</b>', price: 5 }] })).includes('<b>x</b>'), 'names are escaped');
+    });
+    test('trip comparisons: saved through commit (Undo works) and merged by id', () => {
+      const v = {}; let undo = null;
+      commitCore(() => v, 'save', d => { (d.tripPlans = d.tripPlans || []).push({ id: 'p1', name: 'Vienna', km: 60, round: false, perMonth: 8, opts: [{ kind: 'trip', name: 'T', price: 9 }] }); }, { touch: ['tripPlans'] }, { save() {}, render() {}, toast: (m, e, u) => { undo = u; } });
+      expect(v.tripPlans.length, 1, 'saved'); expectTrue(!!v.tripPlans[0].updatedAt, 'stamped for the merge'); undo(); expect((v.tripPlans || []).length, 0, 'Undo removes it');
+      const m = mergeVaultData({ ...FRESH(), tripPlans: [{ id: 'a', name: 'old', updatedAt: '2026-01-01T00:00:00Z' }] }, { ...FRESH(), tripPlans: [{ id: 'a', name: 'new', updatedAt: '2026-02-01T00:00:00Z' }, { id: 'b', name: 'other' }] });
+      expect(m.tripPlans.length, 2, 'union by id'); expect(m.tripPlans.find(p => p.id === 'a').name, 'new', 'the newer edit wins');
+      expect('tripPlans' in mergeVaultData(FRESH(), FRESH()), false, 'no key added when neither device has any');
+    });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
   }
@@ -23938,6 +24114,8 @@ function mergeVaultData(local, remote) {
   }
   // Saved Sondertilgung scenarios (optional): unioned by id, the newer edit of the same one wins; nothing is added when neither device has any.
   if (local.stScenarios || remote.stScenarios) merged.stScenarios = mergeById(local.stScenarios, remote.stScenarios);
+  // Saved trip comparisons (optional): unioned by id, the newer edit of the same one wins; nothing is added when neither device has any.
+  if (local.tripPlans || remote.tripPlans) merged.tripPlans = mergeById(local.tripPlans, remote.tripPlans);
   // Debts (optional): unioned by id like the other lists, so a debt added on another device is not lost; the local copy of a debt wins.
   if (local.debts || remote.debts) merged.debts = mergeById(local.debts, remote.debts);
   // Tag budgets (optional): unioned by tag, the local copy of a tag wins (a budget removed here can come back from a device that still has it).
