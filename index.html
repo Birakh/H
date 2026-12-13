@@ -1820,6 +1820,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
               <input type="text" class="tags-input" id="tags-input" placeholder="food, transport…" data-action-keydown="ef-tags-key" data-action-input="ef-tags-input">
               <div class="dd" id="tags-dd" style="top:calc(100% + 2px)"></div>
             </div>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink2);cursor:pointer;margin-top:6px" title="A big once-only purchase or transfer: it stays in the month and your accounts, but is left out of the yearly numbers"><input type="checkbox" id="ef-oneoff" data-action-change="ef-oneoff"> One-off — leave out of the yearly numbers</label>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -7672,7 +7673,19 @@ function renderTagChips() {
     chip.appendChild(btn);
     el('tags-wrap').insertBefore(chip, input);
   });
+  const oo = el('ef-oneoff'); if (oo) oo.checked = _curTags.includes(ONEOFF_TAG);      // the checkbox under the tags follows the tag
 }
+defineActions({
+  'ef-oneoff': t => { const on = !!t.checked, i = _curTags.indexOf(ONEOFF_TAG); if (on && i < 0) _curTags.push(ONEOFF_TAG); if (!on && i >= 0) _curTags.splice(i, 1); renderTagChips(); },
+  'ent-oneoff': t => {
+    const id = t.dataset.id, e = DATA.entries.find(x => x.id === id); if (!e) return;
+    const was = isOneOff(e);
+    commit(was ? 'Counted again in the yearly numbers' : 'Left out of the yearly numbers', d => {
+      const x = d.entries.find(y => y.id === id); if (!x) return;
+      const tags = (x.tags || []).filter(g => g !== ONEOFF_TAG); if (!was) tags.push(ONEOFF_TAG); x.tags = tags;
+    }, { touch: ['entries'], render: () => { renderEntries(); renderDash(); try { renderAnnualGrid(); } catch (err) { /* the grid is on another tab */ } } });
+  },
+});
 function removeTag(i) { _curTags.splice(i,1); renderTagChips(); }
 function resetTagInput() { _curTags = []; el('tags-input').value = ''; renderTagChips(); el('tags-dd').classList.remove('open'); el('acct-inline-edit').style.display='none'; el('ef-acct-edit-btn').style.display='none'; }
 function tagsSuggest() {
@@ -8374,7 +8387,10 @@ function renderEntries() {
     // income (syncBaseIncomeEntry) — still a completely normal, editable,
     // deletable entry; this just flags where it came from at a glance.
     const salaryBadge = e.isSalaryMirror ? '<span class="badge" style="background:var(--s2);color:var(--ink2);font-size:9px;vertical-align:middle;text-transform:none;letter-spacing:0" title="Kept in sync with the Overview\'s monthly income field">Overview</span>' : '';
-    const tagChips = (e.tags||[]).map(t=>`<span class="tag-chip" data-action="ent-tag-filter" data-tag="${esc(t)}">${esc(t)}</span>`).join('');
+    const tagChips = (e.tags||[]).filter(t => t !== ONEOFF_TAG).map(t=>`<span class="tag-chip" data-action="ent-tag-filter" data-tag="${esc(t)}">${esc(t)}</span>`).join('');
+    const oneOffChip = isOneOff(e)
+      ? `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Counted in the month, left out of the yearly numbers. Click to count it in the year again." style="background:var(--Abg);color:var(--Am)">one-off ✕</span>`
+      : `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Leave this entry out of the yearly numbers (a big once-only purchase or transfer)" style="opacity:.5">+one-off</span>`;
     const tagEditBtn = `<span class="tag-chip" data-action="ent-tags-edit" data-id="${esc(e.id)}" title="Edit tags" style="opacity:.5">+tag</span>`;
     // Warranty button (expenses only): bright + dated tooltip when tracked, dim when not — opens the small Warranty dialog
     const wExp = e.type === 'expense' ? warrantyExpiry(e.warrantyStartDate || e.date, e.warrantyMonths) : null;
@@ -8397,7 +8413,7 @@ function renderEntries() {
       </td>
       <td><span class="badge ${esc(e.category)}">${esc(e.category)}</span></td>
       <td class="editable" style="cursor:pointer" data-action="ent-acct-edit" data-id="${esc(e.id)}" title="Click to assign account">${acctLabel}</td>
-      <td>${tagChips}${tagEditBtn}</td>
+      <td>${oneOffChip}${tagChips}${tagEditBtn}</td>
       <td>${e.formula?`<span class="formula-pill">${esc(e.formula)}</span>`:'<span class="muted">—</span>'}</td>
       <td>${warrBtn}<button class="btn xs ghost" data-action="ent-dup" data-id="${esc(e.id)}" title="Duplicate entry" style="margin-right:2px">⧉</button><button class="btn xs danger" data-action="ent-delete" data-id="${esc(e.id)}">✕</button></td>
     </tr>`;
@@ -9770,10 +9786,14 @@ function categoryTarget(key, totalInc, month) {
 // monthSummary() deliberately repeats the Overview's formulas (renderDash) so the report shows the SAME numbers;
 // a smoke test renders the Overview and compares them, so the two cannot drift apart unnoticed.
 // ══════════════════════════════════════════
-function monthSummary(month, withPrev = true) {
+// One-off entries (a big purchase, a once-only transfer): the tag "one-off". They are a normal part of the ledger, the accounts and every MONTH, but the yearly numbers
+// (year summary, its top merchants, the annual grid) leave them out so a single event does not distort the year. Tag or untag any entry to change that.
+const ONEOFF_TAG = 'one-off';
+const isOneOff = e => !!e && Array.isArray(e.tags) && e.tags.includes(ONEOFF_TAG);
+function monthSummary(month, withPrev = true, skipOneOff = false) {
   const saved = DATA.incomes && DATA.incomes[month];
   const base = saved ? saved.amount : 0;
-  const mes = DATA.entries.filter(e => ym(e.date) === month);
+  const mes = DATA.entries.filter(e => ym(e.date) === month && !(skipOneOff && isOneOff(e)));
   const addInc = extraIncomeSum(mes);
   const planned = (DATA.plannedIncome && DATA.plannedIncome[month]) || 0;
   const totalInc  = base > 0 ? base + addInc : (addInc || planned);
@@ -13230,7 +13250,7 @@ const _yrShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
 function yearSummary(year) {
   const months = [];
   for (let i = 1; i <= 12; i++) {
-    const month = `${year}-${String(i).padStart(2, '0')}`, m = monthSummary(month, false);
+    const month = `${year}-${String(i).padStart(2, '0')}`, m = monthSummary(month, false, true);
     const real = m.entryCount > 0 || m.base > 0;
     if (!real) { months.push({ month, hasData: false, planned: ((DATA.plannedIncome || {})[month] || 0) > 0, income: 0, needs: 0, wants: 0, savings: 0, spent: 0, left: 0 }); continue; }
     const budgetReal = m.base > 0 ? m.base : m.addInc;     // never the planned stand-in monthSummary uses for its own "left"
@@ -13242,7 +13262,7 @@ function yearSummary(year) {
 
   const merch = new Map();
   (DATA.entries || []).forEach(e => {
-    if (e.type !== 'expense' || _yrOf(e.date) !== year || !Number.isFinite(+e.amount)) return;
+    if (e.type !== 'expense' || _yrOf(e.date) !== year || !Number.isFinite(+e.amount) || isOneOff(e)) return;
     const name = String(e.desc || '').trim() || '(no description)', k = name.toLowerCase();
     const x = merch.get(k) || { name, count: 0, total: 0 }; x.count++; x.total += +e.amount; merch.set(k, x);
   });
@@ -13269,7 +13289,9 @@ function yearSummary(year) {
   }
   return { year, months, income, needs: sum('needs'), wants: sum('wants'), savings, spent: sum('spent'), left,
     savedPct: income > 0 ? savings / income * 100 : null, leftPct: income > 0 ? left / income * 100 : null,
-    activeMonths: months.filter(m => m.hasData).length, plannedMonths: months.filter(m => m.planned).length, topMerchants, fuel };
+    activeMonths: months.filter(m => m.hasData).length, plannedMonths: months.filter(m => m.planned).length, topMerchants, fuel,
+    oneOffs: (() => { const oo = (DATA.entries || []).filter(e => isOneOff(e) && _yrOf(e.date) === year && Number.isFinite(+e.amount));
+      return { n: oo.length, spent: _yrC(oo.filter(e => e.type === 'expense').reduce((a, e) => a + +e.amount, 0)), income: _yrC(oo.filter(e => e.type === 'income').reduce((a, e) => a + +e.amount, 0)) }; })() };
 }
 // Years that have entries, an income or a fuel record, newest first, plus this year.
 function yearSummaryYears(thisYear) {
@@ -13295,6 +13317,7 @@ function renderYearSummary(today = ymd()) {
   const tile = (label, val, extra = '') => `<div style="flex:1;min-width:92px"><div style="font-size:11px;color:var(--ink3)">${label}</div><div style="font-family:var(--mono);font-weight:600;font-size:14px">${_yrMoney(val)}${extra}</div></div>`;
   let h = `<div style="display:flex;flex-wrap:wrap;gap:10px 14px;margin-bottom:6px">${tile('Income', S.income)}${tile('Needs', S.needs)}${tile('Wants', S.wants)}${tile('Saved', S.savings, pct(S.savedPct))}${tile('Left over', S.left, pct(S.leftPct))}</div>`;
   h += muted('Saved = savings entries; left over = income − everything spent, savings included. Percentages are of the year’s income.') + plannedNote;
+  if (S.oneOffs && S.oneOffs.n) h += muted(`Left out as one-off (still in the months and your accounts): ${S.oneOffs.n} entr${S.oneOffs.n === 1 ? 'y' : 'ies'}${S.oneOffs.spent ? ', ' + _yrMoney(S.oneOffs.spent) + ' spent' : ''}${S.oneOffs.income ? ', ' + _yrMoney(S.oneOffs.income) + ' received' : ''}. Untag an entry in Entries to count it again.`);
   const maxSpent = Math.max(1, ...S.months.map(m => m.spent));
   h += `<div style="font-size:11px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;margin:14px 0 4px">Month by month</div>`
     + S.months.map((m, i) => `<div style="display:grid;grid-template-columns:32px 1fr 70px 70px 70px;gap:6px;align-items:center;font-size:12px;padding:2px 0;${m.hasData ? '' : 'opacity:.45'}">`
@@ -14687,7 +14710,7 @@ function renderAnnualGrid() {
     </tr></thead>
     <tbody>
     ${rows.map(row => {
-      const vals = months.map(m => row.fn(DATA.entries.filter(e=>ym(e.date)===m), m));
+      const vals = months.map(m => row.fn(DATA.entries.filter(e=>ym(e.date)===m && !isOneOff(e)), m));
       const total = vals.reduce((s,v)=>s+v,0);
       return `<tr class="${row.key==='net'?'annual-sum':''}">
         <td>${row.label}</td>
@@ -14697,7 +14720,8 @@ function renderAnnualGrid() {
     }).join('')}
     </tbody>
   </table>`;
-  container.innerHTML = html;
+  const oo = DATA.entries.filter(e => isOneOff(e) && String(e.date).slice(0, 4) === String(yr));
+  container.innerHTML = html + (oo.length ? `<div style="font-size:11px;color:var(--ink3);margin-top:6px">Left out as one-off: ${oo.length} entr${oo.length === 1 ? 'y' : 'ies'} in ${esc(String(yr))} (still in the ledger, the months and your accounts).</div>` : '');
 }
 
 // ══════════════════════════════════════════
@@ -24026,6 +24050,24 @@ function runSmokeTest() {
       const m = mergeVaultData({ ...FRESH(), tripPlans: [{ id: 'a', name: 'old', updatedAt: '2026-01-01T00:00:00Z' }] }, { ...FRESH(), tripPlans: [{ id: 'a', name: 'new', updatedAt: '2026-02-01T00:00:00Z' }, { id: 'b', name: 'other' }] });
       expect(m.tripPlans.length, 2, 'union by id'); expect(m.tripPlans.find(p => p.id === 'a').name, 'new', 'the newer edit wins');
       expect('tripPlans' in mergeVaultData(FRESH(), FRESH()), false, 'no key added when neither device has any');
+    });
+    test('one-off entries: counted in the month, left out of the year summary, its top merchants and the annual grid; toggling goes through commit (Undo works)', () => {
+      const keep = DATA;
+      try {
+        const E = (id, date, type, category, amount, desc, tags) => ({ id, date, type, category, amount, desc, tags: tags || [] });
+        DATA = { ...FRESH(), incomes: { '2026-11': { amount: 3000, formula: null } }, entries: [
+          E('a', '2026-11-05', 'expense', 'needs', 200, 'Rent'), E('b', '2026-11-10', 'expense', 'wants', 20000, 'Car', ['one-off']), E('c', '2026-11-12', 'income', 'income', 15000, 'From Israel', ['one-off']) ] };
+        const m = monthSummary('2026-11', false), y = monthSummary('2026-11', false, true);
+        expect(m.act.wants, 20000, 'the month still counts the car'); expect(m.addInc, 15000, 'and the money received');
+        expect(y.act.wants, 0, 'the yearly view of that month does not'); expect(y.addInc, 0, 'neither the income');
+        const S = yearSummary(2026);
+        expect(S.spent, 200, 'year spent = rent only'); expect(S.income, 3000, 'year income = the salary only'); expect(S.topMerchants.map(x => x.name).join(), 'Rent', 'the car is not a top merchant of the year');
+        expect(S.oneOffs.n + '|' + S.oneOffs.spent + '|' + S.oneOffs.income, '2|20000|15000', 'what was left out is reported');
+        expectTrue(isOneOff(DATA.entries[1]) && !isOneOff(DATA.entries[0]) && !isOneOff(null), 'isOneOff reads the tag');
+        let undo = null; const v = { entries: [E('a', '2026-11-05', 'expense', 'needs', 200, 'Rent', ['food'])] };
+        commitCore(() => v, 'toggle', d => { const x = d.entries[0]; x.tags = [...x.tags.filter(g => g !== ONEOFF_TAG), ONEOFF_TAG]; }, { touch: ['entries'] }, { save() {}, render() {}, toast: (mm, e, u) => { undo = u; } });
+        expect(v.entries[0].tags.join(), 'food,one-off', 'tagged through commit(), other tags kept'); undo(); expect(v.entries[0].tags.join(), 'food', 'Undo takes the tag off again');
+      } finally { DATA = keep; }
     });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
