@@ -149,6 +149,7 @@ try {
   console.log('silentSelfTest() returned:', JSON.stringify(selfResult, null, 2));
 } catch (e) {
   console.log('silentSelfTest() THREW:', e.stack);
+  process.exitCode = 1;
 }
 
 try {
@@ -164,9 +165,20 @@ try {
   console.log('SMOKE BADGE:', badge);
   console.log('SMOKE LIST HTML LENGTH:', list.length);
   console.log(list.replace(/<[^>]+>/g, m => m.includes('st-icon') ? m : '').replace(/\s+/g,' '));
+
+  // ---- gate: any smoke-test failure fails this run, except the few that only fail because this Node page is a stub ----
+  // (the real browser run in CI is the source of truth for those: they pass there). Add a name here only if it needs a real DOM.
+  const KNOWN_STUB_ONLY = [/^help:/, /^getting started:/, /^faster unlock:/, /^quick unlock:/];
+  const names = [...list.matchAll(/st-icon fail">✗<\/span>\s*<div class="st-body">\s*<div>([^<]*)<\/div>/g)].map(m => m[1].trim());
+  const unexpected = names.filter(n => !KNOWN_STUB_ONLY.some(r => r.test(n)));
+  if (!/\d+\/\d+ passed/.test(badge)) { console.log('GATE: the smoke test reported no result'); process.exitCode = 1; }
+  console.log(`GATE: ${names.length - unexpected.length} known stub-only failure(s) ignored, ${unexpected.length} unexpected`);
+  unexpected.forEach(n => console.log('GATE UNEXPECTED FAILURE:', n.slice(0, 240)));
+  if (unexpected.length) process.exitCode = 1;
 } catch (e) {
   console.log('runSmokeTest() THREW:', e.stack);
+  process.exitCode = 1;
 }
 
 // the app starts timers that would keep Node alive forever
-process.exit(0);
+process.exit(process.exitCode || 0);
