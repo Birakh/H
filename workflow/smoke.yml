@@ -2,7 +2,8 @@ name: Smoke test
 
 # Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation, failed first-party request,
 # failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
-# unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review).
+# unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review),
+# plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes).
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
 
 on:
@@ -174,11 +175,12 @@ jobs:
           }
 
           const browser = await chromium.launch();
-          async function newDevice(name, viewport = { width: 1280, height: 900 }) {
+          async function newDevice(name, viewport = { width: 1280, height: 900 }, extraRoutes = null) {
             const ctx = await browser.newContext({ serviceWorkers: 'block', viewport });
             // Playwright runs the most recently registered route first: the catch-all goes in first, the fake GitHub after it, so GitHub is answered and everything else is refused.
             await ctx.route('**/*', route => isLocal(route.request().url()) ? route.continue() : route.abort());   // nothing else leaves the machine
             await ctx.route('https://api.github.com/**', fakeGithub);
+            if (extraRoutes) await extraRoutes(ctx);
             await ctx.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`)); });
             const page = await ctx.newPage();
             page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) fail(`[${name}] console.error: ${m.text()}`); });
@@ -345,7 +347,82 @@ jobs:
             if (!/^\ufeffYear in review,/.test(body)) throw new Error('csv does not start with the title row');
           });
 
-          const csp = await A.page.evaluate(() => window.__csp.slice());
+
+          // ═════════ outside services (ECB, exchange rates, oil relays): mocked, including their failure modes ═════════
+          const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true };
+          const sdmx = (periods, vals) => ({ header: {}, dataSets: [{ series: { '0:0:0:0:0:0:0': { observations: Object.fromEntries(vals.map((v, i) => [String(i), [v, 0]])) } } }], structure: { dimensions: { observation: [{ id: 'TIME_PERIOD', values: periods.map(id => ({ id })) }] } } });
+          async function mockNet(ctx) {
+            const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+            const send = (route, status, body, type = 'application/json') => route.fulfill({ status, headers: { ...cors, 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+            await ctx.route('https://data-api.ecb.europa.eu/**', route => {
+              const u = route.request().url(), sp = (u.match(/startPeriod=([\d-]+)/) || [])[1];
+              if (sp && sp > mock.ecbLastPublished) return send(route, 404, 'No results found');                 // what the ECB answers to a window that starts after its newest data
+              if (/EURIBOR\w+_\.HSTA/.test(u)) {
+                const per = ['2026-08', '2026-09', '2026-10'], vals = [2.31, 2.25, mock.euriborNewestEmpty ? null : 2.2];
+                return send(route, 200, sdmx(per, vals));
+              }
+              if (/D\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx(['2026-12-07'], [2.5]));
+              if (/B\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx(['2026-09-16'], [2.5]));
+              if (/EXR\/D\.USD\./.test(u)) return send(route, 200, sdmx(['2026-12-12'], [1.085]));
+              if (/EXR\/D\.ILS\./.test(u)) return send(route, 200, sdmx(['2026-12-12'], [3.95]));
+              return send(route, 404, 'unknown series');
+            });
+            await ctx.route('https://cdn.jsdelivr.net/npm/@fawazahmed0/**', route => mock.fxJsdelivr === 200 ? send(route, 200, { date: '2026-12-13', eur: { usd: 1.1, ils: 4 } }) : send(route, mock.fxJsdelivr, 'down'));
+            await ctx.route('https://open.er-api.com/**', route => mock.fxErApi === 200 ? send(route, 200, { result: 'success', rates: { USD: 1.09, ILS: 3.9 } }) : send(route, mock.fxErApi, 'down'));
+            const chart = () => mock.weekend
+              ? { chart: { result: [{ meta: { regularMarketPrice: 74.2, regularMarketTime: 1765580000, chartPreviousClose: 73.9, currency: 'USD' }, indicators: { quote: [{ close: [] }] } }] } }   // no trades in the window
+              : { chart: { result: [{ meta: { regularMarketPrice: 80.5, regularMarketTime: Math.floor(Date.now() / 1000), chartPreviousClose: 79, currency: 'USD' }, timestamp: [1765000000, 1765003600, 1765007200], indicators: { quote: [{ close: [79.2, 80, null] }] } }] } };
+            await ctx.route('https://api.allorigins.win/get**', route => send(route, 200, { contents: JSON.stringify(chart()), status: { http_code: 200 } }));
+            await ctx.route('https://api.allorigins.win/raw**', route => send(route, 200, chart()));
+            await ctx.route('https://api.codetabs.com/**', route => mock.codetabs === 200 ? send(route, 200, chart()) : send(route, mock.codetabs, 'Too Many Requests'));
+            await ctx.route('https://api.github.com/zen', route => send(route, 200, 'Keep it logically awesome.', 'text/plain'));
+          }
+          const N = await newDevice('net', { width: 1280, height: 900 }, mockNet);
+          await step('net: open the vault (the services below are mocked)', async () => { await unlock(N); });
+          await step('ECB Euribor: the empty newest month is skipped (2.25 of 2026-09), and a request that would 404 on a stale date window is not made', async () => {
+            const r = await N.page.evaluate(() => ecbSdwFetch(RM_SERIES['3M']));
+            if (r.value !== 2.25 || r.period !== '2026-09') throw new Error('got ' + JSON.stringify(r));
+          });
+          await step('ECB deposit rate: the newest of the two series wins (2026-12-07)', async () => {
+            const r = await N.page.evaluate(async () => ({ v: await ecbDfrFetch(), asOf: _rmEcbAsOf }));
+            if (r.v !== 2.5 || r.asOf !== '2026-12-07') throw new Error('got ' + JSON.stringify(r));
+          });
+          await step('Euribor history: an empty observation is not drawn as 0 %', async () => {
+            const pts = await N.page.evaluate(async () => { delete _rmHistory['12M']; el('rm-term').value = '12M'; await fetchEuriborHistory(); return _rmHistory['12M'] || null; });
+            if (!pts || pts.some(p => p.value === 0) || pts.length !== 2) throw new Error('history points: ' + JSON.stringify(pts));
+          });
+          await step('oil on a weekend (no trades): the last price is shown instead of an error', async () => {
+            const d = await N.page.evaluate(() => _fetchOilSeries('brent', '1d'));
+            if (d.current !== 74.2 || d.pts.length !== 1 || !d.lastTrade) throw new Error('got ' + JSON.stringify({ c: d.current, n: d.pts.length, lt: d.lastTrade }));
+            const txt = await N.page.evaluate(async () => { _oilCache.brent = await _fetchOilSeries('brent', '1d'); return _oilSourceText(); });
+            if (!/last trade/i.test(txt)) throw new Error('the source line does not say it is the last trade: ' + txt);
+          });
+          await step('oil on a trading day: the live price and a normal series', async () => {
+            mock.weekend = false;
+            const d = await N.page.evaluate(() => _fetchOilSeries('brent', '1d'));
+            if (d.current !== 80.5 || d.pts.length !== 2) throw new Error('got ' + JSON.stringify({ c: d.current, n: d.pts.length }));
+          });
+          await step('exchange rates: jsDelivr down → open.er-api answers; both down → the ECB reference rates answer', async () => {
+            mock.fxJsdelivr = 500;
+            let r = await N.page.evaluate(async () => { _fxRates.USD = null; _fxRates.ILS = null; await fetchFxRates(true); return { ..._fxRates }; });
+            if (Math.abs(r.USD - 1 / 1.09) > 1e-5) throw new Error('er-api fallback: ' + JSON.stringify(r));
+            mock.fxErApi = 500;
+            r = await N.page.evaluate(async () => { _fxRates.USD = null; _fxRates.ILS = null; await fetchFxRates(true); return { ..._fxRates }; });
+            if (Math.abs(r.USD - 1 / 1.085) > 1e-5 || Math.abs(r.ILS - 1 / 3.95) > 1e-5) throw new Error('ECB fallback: ' + JSON.stringify(r));
+          });
+          await step('connection check (Settings): every service listed, the failing relay shows its reason, the report can be copied', async () => {
+            await N.page.click('.tab[data-s="settings"]');
+            await N.page.click('[data-action="conn-run"]');
+            await N.page.waitForFunction(() => /answered/.test((document.getElementById('conn-out') || {}).textContent || ''), null, { timeout: 20000 });
+            const txt = await N.page.textContent('#conn-out');
+            for (const want of ['GitHub API reachable', 'Deposit rate (daily series)', 'Euribor 3-month', 'Reference rate USD', 'open.er-api.com', 'Relay codetabs', 'Relay allorigins']) if (!txt.includes(want)) throw new Error('missing in the check: ' + want);
+            if (!/Relay codetabs[^]*HTTP 500/.test(txt)) throw new Error('the failing relay does not show its reason: ' + txt.slice(0, 400));
+            if (!/2\.25/.test(txt) || !/2\.5% \(2026-12-07\)/.test(txt)) throw new Error('ECB values missing: ' + txt.slice(0, 400));
+            const rep = await N.page.evaluate(() => connReportText(_connLast.res, _connLast.when));
+            if (!/^Vault Finance connection check/.test(rep) || !/FAIL Oil · Relay codetabs/.test(rep)) throw new Error('report: ' + rep.slice(0, 200));
+          });
+
+          const csp = [...await A.page.evaluate(() => window.__csp.slice()), ...await N.page.evaluate(() => window.__csp.slice())];
           csp.forEach(v => fail('CSP violation: ' + v));
           warnings.length && console.log(`\nadvisory (older controls, not failing): ${warnings.length}\n  ` + warnings.join('\n  '));
           if (problems.length) await A.page.screenshot({ path: 'e2e-failure.png', fullPage: true }).catch(() => {});
