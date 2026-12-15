@@ -2433,6 +2433,13 @@ button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:fo
         <div id="audit-log-list"><div style="font-size:13px;color:var(--ink3)">No sync history yet.</div></div>
       </div>
 
+      <div class="card" id="conn-card">
+        <div class="card-title">Connection check <span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:11px;color:var(--ink3)">does each outside service answer?</span></div>
+        <div style="font-size:12px;color:var(--ink2);line-height:1.55;margin-bottom:8px">Tests, from this browser, every service the app reads: GitHub, the ECB (deposit rate, Euribor, reference rates), the exchange-rate sources and the oil-price relays. Each line shows what the service answered and how fast. If something fails here, the line tells you why.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"><button class="btn xs" data-action="conn-run">Run the check</button><button class="btn xs ghost" data-action="conn-copy">Copy report</button></div>
+        <div id="conn-out"></div>
+      </div>
+
       <div class="card" id="ai-receipt-card" style="display:none">
         <div class="card-title">AI receipt reader <span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:11px;color:var(--ink3)">optional</span></div>
         <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink2);cursor:pointer">
@@ -10469,38 +10476,38 @@ const _fxRates    = { USD: null, ILS: null };
 const _fxFetched  = { USD: 0,    ILS: 0    };
 let   _fxFailed   = false;
 
+// Exchange-rate sources: EUR per 1 unit of the foreign currency. Each call has a time limit and an HTTP check. The ECB's own reference rates are the third source
+// (same Data Portal host as the interest rates; the last business day's rate, so a weekend answers with Friday's).
+async function _fxGet(url, ms = 8000) {
+  const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
+  catch (e) { throw (e && e.name === 'AbortError') ? new Error('no answer in time') : e; }
+  finally { clearTimeout(tid); }
+}
+const _fxApis = [
+  { label: 'jsDelivr currency-api (EUR table)', run: async () => {
+      const j = await _fxGet('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json');
+      return { USD: j.eur?.usd ? 1 / j.eur.usd : null, ILS: j.eur?.ils ? 1 / j.eur.ils : null }; } },
+  { label: 'open.er-api.com', run: async () => {
+      const j = await _fxGet('https://open.er-api.com/v6/latest/EUR');
+      return { USD: j.rates?.USD ? 1 / j.rates.USD : null, ILS: j.rates?.ILS ? 1 / j.rates.ILS : null }; } },
+  { label: 'ECB reference rates', run: async () => {
+      const one = async c => { const { value } = _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/EXR/D.${c}.EUR.SP00.A?lastNObservations=1&format=jsondata`)).json()); return value > 0 ? 1 / value : null; };
+      const r = await Promise.allSettled([one('USD'), one('ILS')]);
+      if (r[0].status !== 'fulfilled' && r[1].status !== 'fulfilled') throw r[0].reason;
+      return { USD: r[0].value ?? null, ILS: r[1].value ?? null }; } },
+  { label: 'jsDelivr currency-api (USD and ILS tables)', run: async () => {
+      const j = await _fxGet('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');
+      const j2 = await _fxGet('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/ils.json');
+      return { USD: j.usd?.eur || null, ILS: j2.ils?.eur || null }; } },
+];
 async function fetchFxRates(force = false) {
   const now = Date.now();
   const stale = c => force || !_fxRates[c] || now - _fxFetched[c] > MS_PER_HOUR;
   if (!stale('USD') && !stale('ILS')) return;
 
-  // API chain — each returns { USD, ILS } rates to EUR
-  const apis = [
-    async () => {
-      const r = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json');
-      const j = await r.json();
-      // rates are "1 EUR = X foreign", invert to get EUR per 1 foreign
-      return { USD: j.eur?.usd ? 1/j.eur.usd : null,
-               ILS: j.eur?.ils ? 1/j.eur.ils : null };
-    },
-    async () => {
-      const r = await fetch('https://open.er-api.com/v6/latest/EUR');
-      const j = await r.json();
-      return { USD: j.rates?.USD ? 1/j.rates.USD : null,
-               ILS: j.rates?.ILS ? 1/j.rates.ILS : null };
-    },
-    async () => {
-      // fetch USD separately
-      const r = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');
-      const j = await r.json();
-      const usd = j.usd?.eur || null;
-      // and ILS
-      const r2 = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/ils.json');
-      const j2 = await r2.json();
-      const ils = j2.ils?.eur || null;
-      return { USD: usd, ILS: ils };
-    }
-  ];
+  // API chain — each returns { USD, ILS } rates to EUR; the sources are listed once (_fxApis) so the connection check tests exactly these calls
+  const apis = _fxApis.map(a => a.run);
 
   for (const api of apis) {
     try {
@@ -15300,7 +15307,7 @@ async function _ecbFetch(url, ms = 10000) {
       const r = await fetch(url, { signal: ctrl.signal });
       if (r.ok) return r;
       if (r.status >= 500 && attempt === 0) { await new Promise(res => setTimeout(res, 700)); continue; }   // a cold server: ask once more
-      throw new Error(`HTTP ${r.status}`);
+      throw new Error(r.status === 404 ? 'HTTP 404 (the ECB has no data for that request)' : r.status === 429 ? 'HTTP 429 (too many requests, try again later)' : `HTTP ${r.status}`);
     } catch (e) {
       if (e && e.name === 'AbortError') throw new Error('no answer in time');
       if (e && e.name === 'TypeError' && attempt === 0) { await new Promise(res => setTimeout(res, 700)); continue; }   // a dropped connection: once more
@@ -15308,16 +15315,19 @@ async function _ecbFetch(url, ms = 10000) {
     } finally { clearTimeout(tid); }
   }
 }
-// The newest observation of an SDMX-JSON answer (1.0, or 2.0 wrapped in data{}): { value, period }
+// The newest observation of an SDMX-JSON answer that holds a NUMBER (1.0, or 2.0 wrapped in data{}): { value, period }.
+// The newest period can exist but still be empty (not published yet): that is skipped, not treated as a failure. The period label comes from the
+// observation's own index into the time dimension.
 function _ecbLatest(j) {
   const root = j?.data ?? j, seriesMap = root?.dataSets?.[0]?.series;
   if (!seriesMap) throw new Error('SDMX: no dataSets.series');
   const obs = Object.values(seriesMap)[0]?.observations;
-  if (!obs || !Object.keys(obs).length) throw new Error('SDMX: empty observations');
-  const latestKey = Object.keys(obs).sort((a, b) => +b - +a)[0], val = obs[latestKey]?.[0];
-  if (val == null || isNaN(+val)) throw new Error('SDMX: null/NaN value');
-  const allPeriods = (root?.structure ?? j?.structure)?.dimensions?.observation?.[0]?.values ?? [];   // sliced to the returned observations: the last one is the newest
-  return { value: +val, period: allPeriods.length ? allPeriods[allPeriods.length - 1]?.id : null };
+  const keys = obs ? Object.keys(obs).sort((a, b) => +b - +a) : [];
+  if (!keys.length) throw new Error('SDMX: empty observations');
+  const key = keys.find(k => { const v = obs[k]?.[0]; return v != null && v !== '' && Number.isFinite(+v); });
+  if (key === undefined) throw new Error('SDMX: no observation holds a value');
+  const periods = (root?.structure ?? j?.structure)?.dimensions?.observation?.[0]?.values ?? [];
+  return { value: +obs[key][0], period: periods[+key]?.id ?? (periods.length ? periods[periods.length - 1]?.id : null) };
 }
 
 const _rmCache   = {};   // { '3M': { rate, source, ts } }
@@ -15340,11 +15350,10 @@ async function ecbDfrFetch() {
 }
 
 async function ecbSdwFetch(series) {
-  // startPeriod 4 months back: a small slice, the highest observation key is the most recent month.
-  const d = new Date(); d.setMonth(d.getMonth() - 4);
-  const startPeriod = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  // The last 6 observations, not a date window: a window that starts after the newest published month is answered with HTTP 404 "no results",
+  // and the monthly Euribor series is only refreshed once a month (on the 1st).
   try {
-    return _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?startPeriod=${startPeriod}&format=jsondata`)).json());
+    return _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=6&format=jsondata`)).json());
   } catch (e) { throw new Error(`ECB answered: ${e.message}`); }   // the caller adds "— enter manually"
 }
 
@@ -18169,15 +18178,22 @@ function _parseYahooChart(j) {
   const meta       = result.meta || {};
   const timestamps = result.timestamp || [];
   const closes     = result.indicators?.quote?.[0]?.close || [];
-  const pts = timestamps.map((t,i) => ({ t: t*1000, p: closes[i] }))
-                        .filter(p => p.p != null && isFinite(p.p));
-  if (!pts.length) throw _oilErr('shape', 'Empty price series');
+  let pts = timestamps.map((t,i) => ({ t: t*1000, p: closes[i] }))
+                      .filter(p => p.p != null && isFinite(p.p));
+  const live = Number(meta.regularMarketPrice), lastTrade = Number(meta.regularMarketTime) > 0 ? Number(meta.regularMarketTime) * 1000 : null;
+  // No trades in the asked window (a weekend, a holiday, a quiet spell): the series is empty, but the LAST price is still in the answer. Use it as one point
+  // instead of failing. Only an answer with neither a series nor a last price is an error.
+  if (!pts.length) {
+    if (!(live > 0)) throw _oilErr('shape', 'Empty price series');
+    pts = [{ t: lastTrade || Date.now(), p: live }];
+  }
   return {
     pts,
-    current: isFinite(meta.regularMarketPrice) ? meta.regularMarketPrice : pts[pts.length - 1].p,   // a response without the live price must not break the badges
+    current: live > 0 ? live : pts[pts.length - 1].p,   // a response without the live price must not break the badges
     prev:    meta.chartPreviousClose || meta.previousClose,
     currency: meta.currency || 'USD',
     ts: Date.now(),
+    lastTrade,                                          // when the last trade happened (the fetch time is `ts`)
     source: 'Yahoo',
   };
 }
@@ -18415,6 +18431,66 @@ function _oilManual(type, val) {
   updateOilCalc();
 }
 
+// ══════════════════════════════════════════
+// CONNECTION CHECK — asks every outside service the app uses, from THIS browser, and says what each one answered (and how long it took).
+// It makes the same small calls as the app, through the same functions. Your token, passphrase and keys are not sent anywhere by it
+// (the optional EIA check uses your EIA key against EIA, exactly like the app does).
+// ══════════════════════════════════════════
+let _connLast = null;
+async function _connFetch(url, ms = 8000) {
+  const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { signal: ctrl.signal }); }
+  catch (e) { throw (e && e.name === 'AbortError') ? new Error('no answer in time') : e; }
+  finally { clearTimeout(tid); }
+}
+function connChecks() {
+  const eia = ((DATA && DATA.settings && DATA.settings.eiaKey) || '').trim();
+  const yahoo = host => `https://${host}.finance.yahoo.com/v8/finance/chart/BZ=F?interval=1d&range=5d&includePrePost=false`;
+  const when = ms => new Date(ms).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const price = d => `Brent $${d.current.toFixed(2)}${d.lastTrade ? ', last trade ' + when(d.lastTrade) : ''}`;
+  const ecb = async series => { const v = _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=3&format=jsondata`)).json()); return `${v.value}% (${v.period || '?'})`; };
+  const list = [
+    { group: 'GitHub', name: 'GitHub API reachable', run: async () => { const r = await _connFetch('https://api.github.com/zen'); if (r.status >= 500) throw new Error(`HTTP ${r.status}`); return r.status === 200 ? 'reachable' : `reachable (HTTP ${r.status}, a rate limit is possible without a token)`; } },
+    { group: 'ECB', name: 'Deposit rate (daily series)', run: () => ecb(ECB_DFR_SERIES_DAILY) },
+    { group: 'ECB', name: 'Deposit rate (changes series)', run: () => ecb(ECB_DFR_SERIES) },
+    { group: 'ECB', name: 'Euribor 3-month (monthly average)', run: async () => { const v = await ecbSdwFetch(RM_SERIES['3M']); return `${v.value}% (${v.period || '?'})`; } },
+    { group: 'ECB', name: 'Reference rate USD', run: () => ecb('EXR/D.USD.EUR.SP00.A') },
+    { group: 'ECB', name: 'Reference rate ILS', run: () => ecb('EXR/D.ILS.EUR.SP00.A') },
+    ..._fxApis.map(a => ({ group: 'Exchange rates', name: a.label, run: async () => { const r = await a.run(); const f = c => r[c] > 0 ? `1 EUR = ${(1 / r[c]).toFixed(4)} ${c}` : `${c} missing`; return `${f('USD')}, ${f('ILS')}`; } })),
+    { group: 'Oil', name: 'Relay allorigins (JSON) → Yahoo', run: async () => price(await _oilViaWrapper(yahoo('query1'))) },
+    { group: 'Oil', name: 'Relay allorigins (raw) → Yahoo', run: async () => price(await _oilViaRaw(yahoo('query2'))) },
+    { group: 'Oil', name: 'Relay codetabs → Yahoo', run: async () => price(await _oilViaCodetabs(yahoo('query1'))) },
+  ];
+  if (eia) list.push({ group: 'Oil', name: 'EIA spot prices (your key)', run: async () => { const d = await _oilViaEia('brent', '1d', eia); return `Brent $${d.current.toFixed(2)} (EIA price of ${d.asOf})`; } });
+  return list;
+}
+function connReportText(res, when) { return `Vault Finance connection check ${when}\n` + res.map(r => `${r.ok ? 'OK  ' : 'FAIL'} ${r.group} · ${r.name} · ${r.ms} ms · ${r.note}`).join('\n'); }
+function connResultHtml(res) {
+  let g = '';
+  return `<table class="amort-tbl" style="width:100%"><tbody>` + res.map(r => {
+    const head = r.group !== g ? `<tr><td colspan="3" style="text-align:left;font-weight:600;padding-top:10px;color:var(--ink3);font-size:11px;text-transform:uppercase;letter-spacing:.07em">${esc(r.group)}</td></tr>` : ''; g = r.group;
+    return head + `<tr><td style="text-align:left;white-space:nowrap">${r.ok ? '<span style="color:var(--Gm)">✓</span>' : '<span style="color:var(--Rm)">✗</span>'} ${esc(r.name)}</td><td style="text-align:left;color:${r.ok ? 'var(--ink2)' : 'var(--Rm)'};font-size:12px">${esc(r.note)}</td><td style="color:var(--ink3);font-size:11px;white-space:nowrap">${r.ms} ms</td></tr>`;
+  }).join('') + `</tbody></table><div style="font-size:11px;color:var(--ink3);margin-top:6px">${res.filter(r => r.ok).length} of ${res.length} answered. A ✗ shows the service's own reason; copy the report to share it.</div>`;
+}
+async function runConnectionCheck() {
+  const out = el('conn-out'); if (!out) return;
+  out.innerHTML = '<div style="font-size:12px;color:var(--ink3)">Checking every service…</div>';
+  const eia = ((DATA && DATA.settings && DATA.settings.eiaKey) || '').trim();
+  const res = await Promise.all(connChecks().map(async c => {
+    const t0 = performance.now();
+    try { const note = await c.run(); return { group: c.group, name: c.name, ok: true, note, ms: Math.round(performance.now() - t0) }; }
+    catch (e) { return { group: c.group, name: c.name, ok: false, note: _oilScrub((e && e.message) || String(e), eia) + (e && e.kind ? ` [${e.kind}]` : ''), ms: Math.round(performance.now() - t0) }; }
+  }));
+  _connLast = { res, when: new Date().toISOString().slice(0, 16).replace('T', ' ') };
+  out.innerHTML = connResultHtml(res);
+}
+defineActions({
+  'conn-run': () => runConnectionCheck(),
+  'conn-copy': async () => {
+    if (!_connLast) return toast('Run the check first.', 1);
+    try { await navigator.clipboard.writeText(connReportText(_connLast.res, _connLast.when)); toast('Report copied'); } catch { toast('Could not copy; select the table instead.', 1); }
+  },
+});
 function updateOilBadges() {
   ['wti','brent'].forEach(type => {
     const d   = _oilCache[type]; if (!d) return;
@@ -18445,7 +18521,8 @@ function _oilSourceText() {
   if (d.manual) return 'Entered by hand.';
   if (d.stale) return `Last saved prices (${_oilAgo(d.ts)}${d.source === 'EIA' && d.asOf ? ', EIA price of ' + d.asOf : ''}) — live prices are not reachable right now. ↻ Refresh tries again.`;
   if (d.source === 'EIA') return `Source: EIA daily spot prices, last price ${d.asOf}. EIA publishes them about once a week, so this can be several days old.`;
-  return 'Source: Yahoo Finance, through a public relay.';
+  const quiet = d.lastTrade && Date.now() - d.lastTrade > 3 * MS_PER_HOUR;      // no trade for hours: the weekend, a holiday, or a closed session
+  return 'Source: Yahoo Finance, through a public relay.' + (quiet ? ` Market closed or quiet: this is the last trade, ${new Date(d.lastTrade).toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : '');
 }
 function saveEiaKey(raw) {
   const k = String(raw || '').trim();
@@ -19737,6 +19814,7 @@ async function fetchEuriborHistory() {
     const struct  = root?.structure ?? j?.structure;
     const periods = struct?.dimensions?.observation?.[0]?.values || [];
     const pts = Object.entries(obs)
+      .filter(([, v]) => v && v[0] != null && v[0] !== '')     // an empty observation is not 0 %
       .map(([k, v]) => ({ period: periods[+k]?.id || k, value: +v[0] }))
       .filter(p => !isNaN(p.value))
       .sort((a,b) => a.period.localeCompare(b.period));
@@ -20698,8 +20776,7 @@ async function renderFxAccounts() {
     // Fetch missing currencies from API chain
     for (const ccy of missing) {
       try {
-        const r = await fetch(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${ccy.toLowerCase()}.json`);
-        const j = await r.json();
+        const j = await _fxGet(`https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${ccy.toLowerCase()}.json`);
         const rate = j[ccy.toLowerCase()]?.eur;
         if (rate) { _fxRates[ccy] = +rate.toFixed(6); _fxFetched[ccy] = Date.now(); }
       } catch { /* use null rate — show ? */ }
@@ -24178,6 +24255,37 @@ function runSmokeTest() {
         expectTrue(csv.includes('Rent,1,200') && csv.includes("\"'=HYPERLINK(") && csv.split('\r\n')[0] === 'Year in review,2026', 'CSV rows, and a leading = is defused with an apostrophe');
         expect(csvCell('a,b'), '"a,b"', 'commas are quoted'); expect(csvCell(-5), '-5', 'numbers are untouched');
       } finally { DATA = keep; }
+    });
+    test('ECB answers: the newest observation WITH a value is used (an unpublished newest period is skipped); the 2.0 wrapper works; nothing numeric is a clear error', () => {
+      const mk = (vals, wrap) => { const series = { '0:0:0:0:0:0:0': { observations: Object.fromEntries(vals.map((v, i) => [String(i), [v, 0]])) } };
+        const j = { dataSets: [{ series }], structure: { dimensions: { observation: [{ id: 'TIME_PERIOD', values: vals.map((v, i) => ({ id: '2026-' + String(9 + i).padStart(2, '0') })) }] } } }; return wrap ? { data: j } : j; };
+      const a = _ecbLatest(mk([2.3, 2.25, null]));
+      expect(a.value + '|' + a.period, '2.25|2026-10', 'the empty newest month is skipped and the period is the one that belongs to the value');
+      expect(_ecbLatest(mk([2.3, 2.25, 2.2])).period, '2026-11', 'normal case: the newest');
+      expect(_ecbLatest(mk([1.5], true)).value, 1.5, 'the SDMX 2.0 wrapper');
+      let threw = false; try { _ecbLatest(mk([null, null])); } catch (e) { threw = /no observation holds a value/.test(e.message); } expect(threw, true, 'all empty → a clear error');
+    });
+    test('oil prices: no trades in the window still gives the last price; a normal series is unchanged; neither → an error; the source line says when the market is quiet', () => {
+      const wk = _parseYahooChart({ chart: { result: [{ meta: { regularMarketPrice: 74.2, regularMarketTime: 1765580000, chartPreviousClose: 73.9, currency: 'USD' }, indicators: { quote: [{ close: [] }] } }] } });
+      expect(wk.current + '|' + wk.pts.length + '|' + wk.prev, '74.2|1|73.9', 'weekend: one point, the last price, the previous close'); expect(wk.lastTrade, 1765580000000, 'the time of the last trade is kept');
+      const ok = _parseYahooChart({ chart: { result: [{ meta: { regularMarketPrice: 80, currency: 'USD' }, timestamp: [1, 2, 3], indicators: { quote: [{ close: [79, 79.5, null] }] } }] } });
+      expect(ok.pts.length + '|' + ok.current, '2|80', 'trailing empty bars are dropped, the live price is current');
+      expect(_parseYahooChart({ chart: { result: [{ meta: { regularMarketPrice: null }, timestamp: [1, 2], indicators: { quote: [{ close: [70, 71] }] } }] } }).current, 71, 'no live price → the last close (never null)');
+      let threw = false; try { _parseYahooChart({ chart: { result: [{ meta: {}, indicators: { quote: [{ close: [] }] } }] } }); } catch (e) { threw = /Empty price series/.test(e.message); } expect(threw, true, 'neither prices nor a last price → an error');
+      const keepD = DATA, keepC = _oilCache.brent;
+      try {
+        DATA = { ...FRESH(), settings: { oilBenchmark: 'brent' } };
+        _oilCache.brent = { ...wk, lastTrade: Date.now() - 20 * 3600 * 1000, ts: Date.now() }; expectTrue(/last trade/i.test(_oilSourceText()), 'a day-old last trade is called what it is');
+        _oilCache.brent = { ...wk, lastTrade: Date.now() - 600000, ts: Date.now() }; expectTrue(!/last trade/i.test(_oilSourceText()), 'a fresh trade says nothing extra');
+      } finally { DATA = keepD; _oilCache.brent = keepC; }
+    });
+    test('connection check: covers GitHub, the ECB, the exchange-rate sources and the oil relays; failures carry their reason; the FX sources are shared with the app', () => {
+      expectTrue(_fxApis.length === 4 && _fxApis.every(a => a.label && typeof a.run === 'function'), 'the exchange-rate sources live in one list');
+      const t = connReportText([{ ok: true, group: 'ECB', name: 'Deposit rate', ms: 120, note: '2.5% (2026-12-07)' }, { ok: false, group: 'Oil', name: 'Relay', ms: 8000, note: 'no answer in time' }], '2026-12-13');
+      expectTrue(/OK +ECB · Deposit rate · 120 ms · 2\.5%/.test(t) && /FAIL Oil · Relay · 8000 ms · no answer in time/.test(t), 'the copied report');
+      const names = connChecks().map(c => c.group + ':' + c.name).join('|');
+      expectTrue(/GitHub/.test(names) && /ECB:Deposit rate \(daily/.test(names) && /Euribor/.test(names) && /Exchange rates/.test(names) && /Oil:Relay/.test(names), 'every group is checked');
+      expectTrue(!connResultHtml([{ ok: false, group: 'X', name: '<b>n</b>', ms: 1, note: '<i>why</i>' }]).includes('<b>n</b>'), 'text is escaped');
     });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
