@@ -1,7 +1,8 @@
 name: Smoke test
 
-# Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation,
-# failed first-party request, failed self-test, or failed encrypt/decrypt round trip.
+# Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation, failed first-party request,
+# failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
+# unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review).
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
 
 on:
@@ -22,7 +23,7 @@ env:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -33,20 +34,17 @@ jobs:
       - name: Static checks (release stamp + Node harness)
         run: |
           node release.js --check
-          node harness.js index.html | tee harness.log
-          if grep -E "SCRIPT LOAD ERROR|HARNESS ERROR|THREW|WARNING: found" harness.log; then
-            echo "::error::harness.js reported a load or self-test error"
-            exit 1
-          fi
+          node harness.js index.html > harness.log 2>&1 || { cat harness.log; echo "::error::harness.js found a failing test or a load error"; exit 1; }
+          cat harness.log
 
       - name: Install Playwright + Chromium
         run: |
           npm install --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
           npx playwright install --with-deps chromium
 
-      - name: Browser smoke test
+      - name: Browser tests (smoke + real-click end-to-end)
         run: |
-          cat > "$RUNNER_TEMP/smoke.mjs" <<'EOF'
+          cat > "$RUNNER_TEMP/smoke.mjs" <<'SMOKE_EOF'
           import { createRequire } from 'node:module';
           const { chromium } = createRequire(process.cwd() + '/')('playwright');
 
@@ -142,7 +140,219 @@ jobs:
           }
           if (problems.length) { console.error(`\n${problems.length} problem(s)`); process.exit(1); }
           console.log('Smoke test passed');
-          EOF
+          SMOKE_EOF
+
+          cat > "$RUNNER_TEMP/e2e.mjs" <<'E2E_EOF'
+          import { createRequire } from 'node:module';
+          const { chromium } = createRequire(process.cwd() + '/')('playwright');
+
+          const PORT = 8080, BASE = `http://127.0.0.1:${PORT}/index.html`;
+          const isLocal = u => u.startsWith(`http://127.0.0.1:${PORT}/`);
+          const PASS = 'e2e passphrase 12345 ✓', PAT = 'ghp_e2e_not_a_real_token';
+          const problems = [], warnings = [];
+          const fail = m => { problems.push(m); console.error('FAIL: ' + m); };
+          const killer = setTimeout(() => { console.error('FAIL: e2e timed out'); process.exit(1); }, 240000);
+
+          // ── a fake GitHub: one file, with the real sha / conflict behaviour ──
+          const store = { content: null, sha: null, puts: 0, gets: 0 };
+          const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,PUT,OPTIONS' };
+          async function fakeGithub(route) {
+            const req = route.request(), url = new URL(req.url()), m = req.method();
+            const json = (status, body) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+            if (url.pathname === '/repos/me/vault') return json(200, { full_name: 'me/vault' });
+            if (url.pathname === '/repos/me/vault/contents/budget.enc') {
+              if (m === 'GET') { store.gets++; return store.content ? json(200, { content: store.content, sha: store.sha }) : json(404, { message: 'Not Found' }); }
+              if (m === 'PUT') {
+                const b = JSON.parse(req.postData());
+                if (store.sha && b.sha !== store.sha) return json(409, { message: 'budget.enc does not match ' + store.sha });
+                store.content = b.content; store.sha = 'sha' + (++store.puts);
+                return json(200, { content: { sha: store.sha } });
+              }
+            }
+            return json(404, { message: `unexpected ${m} ${url.pathname}` });
+          }
+
+          const browser = await chromium.launch();
+          async function newDevice(name, viewport = { width: 1280, height: 900 }) {
+            const ctx = await browser.newContext({ serviceWorkers: 'block', viewport });
+            // Playwright runs the most recently registered route first: the catch-all goes in first, the fake GitHub after it, so GitHub is answered and everything else is refused.
+            await ctx.route('**/*', route => isLocal(route.request().url()) ? route.continue() : route.abort());   // nothing else leaves the machine
+            await ctx.route('https://api.github.com/**', fakeGithub);
+            await ctx.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`)); });
+            const page = await ctx.newPage();
+            page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) fail(`[${name}] console.error: ${m.text()}`); });
+            page.on('pageerror', e => fail(`[${name}] pageerror: ${e.stack || e.message}`));
+            return { ctx, page, name };
+          }
+          async function unlock(d) {
+            await d.page.goto(BASE, { waitUntil: 'load' });
+            await d.page.fill('#c-owner', 'me'); await d.page.fill('#c-repo', 'vault'); await d.page.fill('#c-pat', PAT); await d.page.fill('#c-pass', PASS);
+            await d.page.click('#btn-enter');
+            await d.page.waitForFunction(() => document.getElementById('screen-app').style.display === 'flex', null, { timeout: 15000 });
+            await d.page.waitForFunction(() => typeof DATA === 'object' && DATA && !!DATA.entries, null, { timeout: 15000 });
+          }
+          const step = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { fail(`${name} — ${String(e.message || e).split('\n')[0]}`); } };
+          const entries = page => page.evaluate(() => DATA.entries.map(e => ({ id: e.id, desc: e.desc, tags: e.tags || [] })));
+          async function addEntry(page, desc, amount, oneOff) {
+            await page.click('.tab[data-s="entries"]');
+            await page.fill('#ef-desc', desc); await page.fill('#ef-amt', String(amount));
+            if (oneOff) await page.check('#ef-oneoff');
+            await page.click('[data-action="ef-add"]');
+            await page.waitForFunction(d => DATA.entries.some(e => e.desc === d), desc, { timeout: 5000 });
+          }
+          async function push(page) {
+            await page.click('header [data-action="sh-gh-push"]');
+            await page.waitForSelector('#push-review-overlay.open', { timeout: 15000 });
+            const review = (await page.textContent('#push-review-body')) || '';
+            await page.click('[data-action="push-review-ok"]');
+            await page.waitForFunction(() => /Pushed|Conflict|merg/i.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 20000 });
+            await page.waitForTimeout(1500);        // a merge-and-push finishes a moment after its toast
+            return review;
+          }
+          const remote = async page => page.evaluate(async pass => { const { data } = await CX.open(atob(window.__remote), pass); return data; }, PASS);
+          const readRemote = async page => { await page.evaluate(c => { window.__remote = c; }, store.content); return remote(page); };
+
+          // ═════════ device A: a new vault ═════════
+          const A = await newDevice('A');
+          await step('A: open a brand-new vault', async () => { await unlock(A); });
+          await step('A: add a normal and a one-off entry from the form', async () => {
+            await addEntry(A.page, 'E2E coffee', 12.5, false);
+            await addEntry(A.page, 'E2E car', 20000, true);
+            const es = await entries(A.page);
+            if (es.find(e => e.desc === 'E2E car').tags.includes('one-off') !== true) throw new Error('the checkbox did not tag the car as one-off');
+            if (es.find(e => e.desc === 'E2E coffee').tags.includes('one-off')) throw new Error('the coffee was tagged one-off');
+          });
+          await step('A: the ledger chip toggles one-off, and the year summary leaves the car out', async () => {
+            const chip = A.page.locator('tr:has-text("E2E coffee") [data-action="ent-oneoff"]');
+            await chip.click();
+            if (!(await entries(A.page)).find(e => e.desc === 'E2E coffee').tags.includes('one-off')) throw new Error('the chip did not tag the entry');
+            await A.page.locator('tr:has-text("E2E coffee") [data-action="ent-oneoff"]').click();
+            if ((await entries(A.page)).find(e => e.desc === 'E2E coffee').tags.includes('one-off')) throw new Error('the chip did not untag the entry');
+            const spent = await A.page.evaluate(() => yearSummary(new Date().getFullYear()).spent);
+            if (spent !== 12.5) throw new Error(`year spent should be 12.5 (the car left out), got ${spent}`);
+          });
+          await step('A: delete a third entry → a tombstone', async () => {
+            await addEntry(A.page, 'E2E temp', 3, false);
+            await A.page.locator('tr:has-text("E2E temp") [data-action="ent-delete"]').click();      // no dialog for a normal entry: it is deleted at once, with an Undo toast
+            await A.page.waitForFunction(() => !DATA.entries.some(e => e.desc === 'E2E temp'), null, { timeout: 5000 });
+            const t = await A.page.evaluate(() => Object.keys((DATA.deleted || {}).entries || {}).length);
+            if (t !== 1) throw new Error(`expected 1 tombstone, got ${t}`);
+          });
+          await step('A: the first push shows the review, creates the vault, and the self-test stays quiet', async () => {
+            const review = await push(A.page);
+            if (!/creates it/.test(review)) throw new Error('first push should say it creates the vault: ' + review.slice(0, 80));
+            if (!store.content) throw new Error('nothing was written to the fake GitHub');
+            await A.page.waitForTimeout(800);
+            const badge = await A.page.evaluate(() => { const b = document.getElementById('selftest-badge'); return b ? { d: b.style.display, t: b.title } : null; });
+            if (badge && badge.d !== 'none') throw new Error('the post-push self-test reported: ' + badge.t);
+          });
+          await step('the remote copy is encrypted (no plain text) and decrypts to the same data', async () => {
+            if (/E2E coffee|E2E car/.test(Buffer.from(store.content, 'base64').toString('latin1'))) throw new Error('entry text found in the stored file');
+            const data = await readRemote(A.page);
+            if (!data.entries.some(e => e.desc === 'E2E car' && e.tags.includes('one-off'))) throw new Error('the one-off car is missing from the remote vault');
+          });
+
+          // ═════════ device B: the same vault, a second device ═════════
+          const B = await newDevice('B');
+          await step('B: open the same vault from GitHub and see A’s entries', async () => {
+            await unlock(B);
+            const es = await entries(B.page);
+            if (!es.some(e => e.desc === 'E2E car' && e.tags.includes('one-off')) || !es.some(e => e.desc === 'E2E coffee')) throw new Error('B did not receive A’s entries: ' + JSON.stringify(es.map(e => e.desc)));
+          });
+
+          // the sync-delete scenario: A deletes, B (stale) adds something else and pushes
+          await step('A deletes the coffee and pushes', async () => {
+            await A.page.click('.tab[data-s="entries"]');
+            await A.page.locator('tr:has-text("E2E coffee") [data-action="ent-delete"]').click();
+            await A.page.waitForFunction(() => !DATA.entries.some(e => e.desc === 'E2E coffee'), null, { timeout: 5000 });
+            await push(A.page);
+          });
+          await step('B (still holding the coffee) adds an entry and pushes → merge keeps the delete, keeps both devices’ work', async () => {
+            await addEntry(B.page, 'B only', 7, false);
+            await push(B.page);
+            const data = await readRemote(B.page), names = data.entries.map(e => e.desc).sort().join('|');
+            if (names !== 'B only|E2E car') throw new Error('merged remote entries are: ' + names + ' (the deleted coffee must not return, B’s entry must stay)');
+            const local = (await entries(B.page)).map(e => e.desc).sort().join('|');
+            if (local !== 'B only|E2E car') throw new Error('B’s own copy is: ' + local);
+          });
+          await step('A pulls and gets B’s entry without the deleted one', async () => {
+            await A.page.evaluate(() => doPull(true));
+            await A.page.waitForFunction(() => DATA.entries.some(e => e.desc === 'B only'), null, { timeout: 8000 });
+            const es = (await entries(A.page)).map(e => e.desc).sort().join('|');
+            if (es !== 'B only|E2E car') throw new Error('A now has: ' + es);
+          });
+
+          // ═════════ phone ═════════
+          await step('phone: the bottom nav replaces the top tabs and drives the app', async () => {
+            const P = await newDevice('phone', { width: 390, height: 844 });
+            await unlock(P);
+            const v = await P.page.evaluate(() => ({ nav: getComputedStyle(document.getElementById('bnav')).display, tabs: getComputedStyle(document.querySelector('header .tabs')).display }));
+            if (v.nav !== 'flex' || v.tabs !== 'none') throw new Error('bottom nav not shown / top tabs not hidden: ' + JSON.stringify(v));
+            const wide = [];
+            for (const tab of ['dash', 'entries', 'grocery', 'wealth', 'fuel', 'settings']) {
+              await P.page.click(`#bnav [data-view="${tab}"]`); await P.page.waitForTimeout(250);
+              const over = await P.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+              if (over > 1) wide.push(`${tab} (+${over}px)`);
+            }
+            if (wide.length) throw new Error('the page scrolls sideways on a 390px phone: ' + wide.join(', '));
+            await P.page.click('#bnav [data-view="entries"]');
+            const cur = await P.page.evaluate(() => ({ sec: document.getElementById('sec-entries').classList.contains('active'), aria: document.querySelector('#bnav [data-view="entries"]').getAttribute('aria-current') }));
+            if (!cur.sec || cur.aria !== 'page') throw new Error('entries tab not active or aria-current missing: ' + JSON.stringify(cur));
+            await P.ctx.close();
+          });
+
+          // ═════════ accessibility audit (every tab, desktop) ═════════
+          await step('accessibility: no unnamed controls and no duplicate ids on any tab', async () => {
+            const bad = [];
+            for (const tab of ['dash', 'entries', 'grocery', 'wealth', 'fuel', 'settings']) {
+              await A.page.click(`.tab[data-s="${tab}"]`);
+              const found = await A.page.evaluate(tab => {
+                const out = [], vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+                const name = e => (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || '').trim() || (e.labels && e.labels.length ? 'labelled' : '') || (e.getAttribute('placeholder') || '');
+                document.querySelectorAll('button, [role=button], select, input:not([type=hidden]), textarea').forEach(e => { if (vis(e) && !name(e)) out.push(`${tab}: unnamed <${e.tagName.toLowerCase()}${e.id ? ' #' + e.id : ''}${e.dataset && e.dataset.action ? ' ' + e.dataset.action : ''}>`); });
+                document.querySelectorAll('[data-action]:not(button):not(a):not(input):not(select):not(textarea):not([role=button])').forEach(e => { if (vis(e) && !e.closest('tr[data-action], .modal-overlay, [data-action="sh-pit-backdrop"]') && e.dataset.action) out.push(`${tab}: not keyboard-reachable <${e.tagName.toLowerCase()} ${e.dataset.action}>`); });
+                return out;
+              }, tab);
+              bad.push(...found);
+            }
+            const ids = await A.page.evaluate(() => { const c = {}; document.querySelectorAll('[id]').forEach(e => { c[e.id] = (c[e.id] || 0) + 1; }); return Object.keys(c).filter(k => c[k] > 1); });
+            if (ids.length) throw new Error('duplicate ids: ' + ids.join(', '));
+            const NEW_PARTS = /bnav|drill|one-off|trip|st-|ef-oneoff|dash-disc|hc-go|year-review|year-csv/;
+            const mine = bad.filter(b => NEW_PARTS.test(b)), rest = bad.filter(b => !NEW_PARTS.test(b));
+            const counts = {}; rest.forEach(b => { const k = b.replace(/^\w+: /, ''); counts[k] = (counts[k] || 0) + 1; });
+            Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([k, n]) => warnings.push(`${n}× ${k}`));
+            if (mine.length) throw new Error(mine.slice(0, 6).join('; '));
+          });
+          await step('keyboard: Enter on a drill-down bar and on a one-off chip works without a mouse', async () => {
+            await A.page.click('.tab[data-s="entries"]');
+            const chip = A.page.locator('[data-action="ent-oneoff"]').first();
+            const before = await A.page.evaluate(() => DATA.entries.filter(e => (e.tags || []).includes('one-off')).length);
+            await chip.focus(); await A.page.keyboard.press('Enter');
+            await A.page.waitForTimeout(300);
+            const after = await A.page.evaluate(() => DATA.entries.filter(e => (e.tags || []).includes('one-off')).length);
+            if (after === before) throw new Error('Enter on the one-off chip did nothing');
+          });
+          await step('year in review: the report opens, the CSV downloads, and both list the one-off car', async () => {
+            await A.page.click('.tab[data-s="dash"]');
+            await A.page.click('[data-action="year-review"]');
+            await A.page.waitForSelector('#report-overlay.open');
+            const txt = await A.page.textContent('#report-sheet');
+            if (!/Year in review/.test(txt)) throw new Error('report header missing');
+            await A.page.click('[data-action="sh-report-close"]');
+            const [dl] = await Promise.all([A.page.waitForEvent('download', { timeout: 8000 }), A.page.click('[data-action="year-csv"]')]);
+            const body = await (await import('node:fs/promises')).readFile(await dl.path(), 'utf8');
+            if (!/^\ufeffYear in review,/.test(body)) throw new Error('csv does not start with the title row');
+          });
+
+          const csp = await A.page.evaluate(() => window.__csp.slice());
+          csp.forEach(v => fail('CSP violation: ' + v));
+          warnings.length && console.log(`\nadvisory (older controls, not failing): ${warnings.length}\n  ` + warnings.join('\n  '));
+          if (problems.length) await A.page.screenshot({ path: 'e2e-failure.png', fullPage: true }).catch(() => {});
+          await browser.close(); clearTimeout(killer);
+          if (problems.length) { console.error(`\n${problems.length} problem(s)`); process.exit(1); }
+          console.log('\nE2E passed');
+          E2E_EOF
 
           python3 -m http.server 8080 --bind 127.0.0.1 > server.log 2>&1 &
           SERVER_PID=$!
@@ -152,7 +362,10 @@ jobs:
             sleep 1
           done
           curl -sf http://127.0.0.1:8080/index.html -o /dev/null || { echo "::error::local server did not start"; cat server.log; exit 1; }
-          node "$RUNNER_TEMP/smoke.mjs"
+          rc=0
+          node "$RUNNER_TEMP/smoke.mjs" || rc=1
+          node "$RUNNER_TEMP/e2e.mjs" || rc=1
+          exit $rc
 
       - name: Upload failure evidence
         if: failure()
@@ -161,6 +374,7 @@ jobs:
           name: smoke-failure
           path: |
             smoke-failure.png
+            e2e-failure.png
             harness.log
             server.log
           if-no-files-found: ignore
