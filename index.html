@@ -896,8 +896,18 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
 </style>
 <style id="bnav-css">
 .bnav{display:none}
+button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.tag-chip:focus-visible,.bnav-btn:focus-visible{outline:2px solid var(--Bm);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media(max-width:639.98px){
   .tabs{display:none}
+  .h-right{gap:2px;min-width:0}
+  .h-right .btn{padding-left:5px;padding-right:5px}
+  .income-row{flex-wrap:wrap}
+  .income-row select{min-width:0;max-width:100%}
+  .goal-row{flex-wrap:wrap}
+  .chart-wrap{max-width:100%;overflow-x:auto}
+  .card-title{flex-wrap:wrap;row-gap:4px}
+  #annual-grid{overflow-x:auto;max-width:100%}
   .bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:150;background:var(--s0);border-top:.5px solid var(--bdr);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
   .bnav-btn{flex:1;min-width:0;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 2px;border:none;border-radius:10px;background:none;color:var(--ink3);font:inherit;font-size:10.5px;font-weight:500;cursor:pointer}
   .bnav-btn .bi{font-size:18px;line-height:1}
@@ -1014,7 +1024,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
 <!-- ══════ APP ══════ -->
 <div id="screen-app">
   <nav class="bnav" id="bnav" aria-label="Main">
-    <button class="bnav-btn active" data-action="sh-nav" data-view="dash"><span class="bi">📊</span>Overview</button>
+    <button class="bnav-btn active" aria-current="page" data-action="sh-nav" data-view="dash"><span class="bi">📊</span>Overview</button>
     <button class="bnav-btn" data-action="sh-nav" data-view="entries"><span class="bi">🧾</span>Entries</button>
     <button class="bnav-btn" data-action="sh-nav" data-view="grocery"><span class="bi">🛒</span>Grocery</button>
     <button class="bnav-btn" data-action="sh-nav" data-view="wealth"><span class="bi">💰</span>Wealth</button>
@@ -1055,7 +1065,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
   </header>
   <div class="help-hint" id="help-hint" role="note"><strong>New here?</strong> Tap <strong>Help</strong> for a short guide to the screen you are on.<div style="display:flex;gap:8px;margin-top:10px"><button class="btn xs primary" data-action="sh-help-open">Show me</button><button class="btn xs ghost" data-action="sh-help-hint-skip">Skip — I know this</button></div></div>
   <button class="btn xs primary help-pill help-fab" id="help-fab" data-action="sh-help-open" title="How to use this screen" aria-label="Help: how to use this screen"><span class="hp-q">?</span>Help</button>
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <div id="service-alert-bar">
     <span id="svc-alert-icon">🔧</span>
     <span id="svc-alert-msg" style="flex:1"></span>
@@ -1294,7 +1304,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
             <button class="btn xs primary" data-action="dash-income-save">Save</button>
             <span id="income-saved-lbl" style="font-size:11px;color:var(--Gm);opacity:0;transition:opacity .4s"></span>
           </div>
-          <div style="margin-top:5px;display:flex;align-items:center;gap:10px">
+          <div style="margin-top:5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span style="font-size:11px;color:var(--ink3)">=expr ok</span>
             <button class="btn ghost xs" data-action="dash-income-copy" style="font-size:11px;padding:2px 8px">↑ Copy from last month</button>
             <button class="btn ghost xs" data-action="dash-open-tax" style="font-size:11px;padding:2px 8px">🇦🇹 Tax calc</button>
@@ -1311,7 +1321,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="-1" title="Previous month" style="padding:2px 8px">◀</button>
-          <input type="month" id="d-month" data-action-change="dash-month-change" style="width:auto">
+          <input type="month" id="d-month" aria-label="Month" data-action-change="dash-month-change" style="width:auto">
           <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="1" title="Next month" style="padding:2px 8px">▶</button>
           <button type="button" class="btn xs ghost" data-action="dash-month-today" title="Jump to current month">Today</button>
           <button class="btn xs info" data-action="dash-what-if" title="What-if planner">What-if</button>
@@ -1371,6 +1381,8 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
       <div class="card" id="ov-year">
         <div class="card-title" data-action="ov-title-fold" data-id="ov-year">Year summary
           <span style="display:inline-flex;gap:6px;margin-left:auto;align-items:center">
+            <button class="btn xs ghost" data-action="year-review" title="A printable year in review (print → Save as PDF)">📄 Review</button>
+            <button class="btn xs ghost" data-action="year-csv" title="Download the year as a CSV file">⬇ CSV</button>
             <select id="year-sel" data-action-change="year-change" aria-label="Year" style="width:auto;font-size:12px"></select>
           </span>
         </div>
@@ -1405,7 +1417,7 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
             <div class="fg" style="margin:0"><label>Shoulder</label><input type="text" inputmode="decimal" id="en-p-shoulder" data-band="shoulder" data-action-change="energy-price" style="width:100%;font-family:var(--mono)"></div>
             <div class="fg" style="margin:0"><label>Peak</label><input type="text" inputmode="decimal" id="en-p-peak" data-band="peak" data-action-change="energy-price" style="width:100%;font-family:var(--mono)"></div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px"><label style="font-size:12px;color:var(--ink2);text-transform:none;letter-spacing:0;font-weight:400">Fixed price — one price for every kWh (ct/kWh)</label><input type="text" inputmode="decimal" id="en-p-fixed" data-action-change="energy-price-fixed" style="width:96px;font-family:var(--mono)"></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px"><label style="font-size:12px;color:var(--ink2);text-transform:none;letter-spacing:0;font-weight:400">Fixed price — one price for every kWh (ct/kWh)</label><input type="text" inputmode="decimal" id="en-p-fixed" aria-label="Fixed price in cents per kWh" data-action-change="energy-price-fixed" style="width:96px;font-family:var(--mono)"></div>
           <div style="font-size:11px;color:var(--ink3);line-height:1.5;margin-top:2px">If your tariff has one fixed price, type it here and all three prices above are set to it, so the peak/shoulder split no longer matters. Empty it to go back.</div>
           <div style="font-size:11px;color:var(--ink3);line-height:1.5;margin-top:4px">Type the three prices your supplier's app shows for the month, and say whether they include VAT. Empty = the October 2026 bill's prices (grey).</div>
         </div>
@@ -4129,6 +4141,9 @@ function applyUndo(data, ops) {
 
 // The whole commit, with its side effects passed in. `getData` is read again at Undo time (the vault may have been re-opened).
 // Per-record updatedAt: a record that is new, or whose content changed in this commit, gets the commit's timestamp. mergeVaultData() uses it so the NEWER edit wins on any device.
+// Lists whose deleted records leave a tombstone (DATA.deleted[list][id] = ISO time) so a merge cannot bring them back from another device.
+// Not the fuel lists: switching car moves those records between lists, which is not a deletion.
+const TOMBSTONE_LISTS = ['entries', 'grocery', 'recurring', 'accounts', 'savingsGoals', 'stocks', 'debts', 'stScenarios', 'tripPlans'];
 const _jsonNoStamp = r => { const { updatedAt, ...rest } = r; return _json(rest); };
 function stampUpdated(before, after, now) {
   if (!_isRecList(after)) return;
@@ -4136,12 +4151,21 @@ function stampUpdated(before, after, now) {
   after.forEach(r => { if (was.get(r.id) !== _jsonNoStamp(r)) r.updatedAt = now; });
 }
 function commitCore(getData, label, mutate, o, io) {
-  const data = getData(), keys = o.touch || Object.keys(data);
+  const data = getData(); let keys = o.touch ? [...o.touch] : Object.keys(data);
   const before = {}; keys.forEach(k => { before[k] = _clone(data[k]); });
   let result;
   try { result = mutate(data); }
   catch (e) { keys.forEach(k => { if (before[k] === undefined) delete data[k]; else data[k] = before[k]; }); throw e; }   // all or nothing
-  { const _t = new Date().toISOString(); keys.forEach(k => stampUpdated(before[k], data[k], _t)); }
+  { const _t = new Date().toISOString(); keys.forEach(k => stampUpdated(before[k], data[k], _t));
+    // Records removed by this commit leave a dated tombstone; it is part of the same commit, so Undo takes it away with the rest. Tombstones older than 400 days are dropped.
+    const gone = [];
+    keys.forEach(k => { if (!TOMBSTONE_LISTS.includes(k) || !_isRecList(before[k])) return; const now = new Set(Array.isArray(data[k]) ? data[k].map(r => r && r.id) : []); before[k].forEach(r => { if (!now.has(r.id)) gone.push([k, r.id]); }); });
+    if (gone.length) {
+      if (!keys.includes('deleted')) { keys = [...keys, 'deleted']; before.deleted = _clone(data.deleted); }
+      const cut = new Date(Date.now() - 400 * 864e5).toISOString(), del = data.deleted = data.deleted || {};
+      gone.forEach(([k, id]) => { (del[k] = del[k] || {})[id] = _t; });
+      Object.keys(del).forEach(k => Object.keys(del[k]).forEach(id => { if (del[k][id] < cut) delete del[k][id]; }));
+    } }
   const ops = keys.flatMap(k => diffKey(k, before[k], data[k]));
   if (!ops.length) return { result, changed: false };
   io.save();
@@ -5056,9 +5080,9 @@ function silentSelfTest() {
     });
     if (missingFns.size) failures.push(`${missingFns.size} unresolved handler(s): ${[...missingFns.entries()].map(([n,l])=>`${n} (${l})`).join(', ')}`);
 
-    // 4. Schema migration idempotency
+    // 4. Schema migration idempotency (on an empty vault when none is open: a closed vault is not a failure)
     try {
-      const once  = migrate(structuredClone(DATA));
+      const once  = migrate(structuredClone(DATA || FRESH()));
       const twice = migrate(structuredClone(once));
       if (once.v !== SCHEMA_VERSION) failures.push(`Migration landed on v${once.v}, expected v${SCHEMA_VERSION}`);
       else if (JSON.stringify(once) !== JSON.stringify(twice)) failures.push('A migration step is not idempotent');
@@ -5748,6 +5772,16 @@ function syncMirrorFromField(month, amount, formula) {
 // ══════════════════════════════════════════
 // BOOT
 // ══════════════════════════════════════════
+// Screen readers: connect every form label to its field (a <label> beside an <input> is not linked unless it says which one). Runs once; the forms are static markup.
+function a11yLinkLabels() {
+  document.querySelectorAll('.fg').forEach(fg => {
+    const lab = fg.querySelector(':scope > label'), inp = fg.querySelector('input[id], select[id], textarea[id]');
+    if (lab && inp && !lab.htmlFor && !inp.getAttribute('aria-label') && !(inp.labels && inp.labels.length)) lab.htmlFor = inp.id;
+  });
+  // the folding card titles are clickable <div>s: make them reachable and operable from the keyboard (Enter / Space)
+  document.querySelectorAll('[data-action="ov-title-fold"]').forEach(e => { e.setAttribute('role', 'button'); e.setAttribute('tabindex', '0'); });
+}
+a11yLinkLabels();
 function boot() {
   // Overview should always open on the real current month/day — a stale month left
   // over from a previous session (e.g. app was last viewed in June, reopened in July)
@@ -5799,7 +5833,8 @@ function nav(sec) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   el('sec-'+sec).classList.add('active');
   document.querySelector(`.tab[data-s="${sec}"]`).classList.add('active');
-  document.querySelectorAll('.bnav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === sec));
+  document.querySelectorAll('.bnav-btn').forEach(b => { b.classList.toggle('active', b.dataset.view === sec); if (b.dataset.view === sec) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.tab').forEach(b => { if (b.dataset.s === sec) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   aiReceiptRefresh();
   VIEW = sec;
   // Reset service + budget alert dismiss state on tab change
@@ -6498,8 +6533,8 @@ function renderChart() {
     const iH  = bH(income[i]), eH = bH(expense[i]);
     const lbl = MS[parseInt(m.slice(5))-1];
     const lX  = PL + i*bw + bw/2;
-    return `<rect data-action="drill-month" data-month="${m}" data-kind="income" style="cursor:pointer" x="${x}" y="${PT+GH-iH}" width="${w2}" height="${iH}" fill="${cInc}" opacity=".75" rx="2"/>
-            <rect data-action="drill-month" data-month="${m}" data-kind="expense" style="cursor:pointer" x="${x+w2+2}" y="${PT+GH-eH}" width="${w2}" height="${eH}" fill="${cExp}" opacity=".75" rx="2"/>
+    return `<rect data-action="drill-month" data-month="${m}" data-kind="income" role="button" tabindex="0" aria-label="Show the income entries of ${m}" style="cursor:pointer" x="${x}" y="${PT+GH-iH}" width="${w2}" height="${iH}" fill="${cInc}" opacity=".75" rx="2"/>
+            <rect data-action="drill-month" data-month="${m}" data-kind="expense" role="button" tabindex="0" aria-label="Show the expense entries of ${m}" style="cursor:pointer" x="${x+w2+2}" y="${PT+GH-eH}" width="${w2}" height="${eH}" fill="${cExp}" opacity=".75" rx="2"/>
             <text x="${lX}" y="${H-PB+14}" text-anchor="middle" font-size="10" fill="${cTxt}" font-family="Plus Jakarta Sans,sans-serif">${lbl}</text>`;
   }).join('');
 
@@ -6696,7 +6731,7 @@ function renderCashflow() {
   const maxAbs = Math.max(1, ...p.days.map(x => Math.abs(x.balance)));
   const head = `Next 90 days · lowest ${fmt(p.minBalance)} on ${_cfFmtDay(p.minDate)} · ${p.deficitDays} red day${p.deficitDays === 1 ? '' : 's'}`;
   const note = p.noIncome ? '<div style="font-size:11px;color:var(--ink3);margin-top:4px">No income is planned in this window — add planned income or a recurring income item for a meaningful forecast.</div>' : '';
-  const bars = p.days.map(x => `<div class="cf-bar ${x.balance < 0 ? 'cf-neg' : 'cf-pos'}${x.date === _cfPick ? ' cf-sel' : ''}" style="height:${Math.max(3, Math.round(Math.abs(x.balance) / maxAbs * 100))}%" data-action="cf-day" data-date="${x.date}" title="${x.date}: ${esc(fmt(x.balance))}"></div>`).join('');
+  const bars = p.days.map(x => `<div class="cf-bar ${x.balance < 0 ? 'cf-neg' : 'cf-pos'}${x.date === _cfPick ? ' cf-sel' : ''}" style="height:${Math.max(3, Math.round(Math.abs(x.balance) / maxAbs * 100))}%" data-action="cf-day" data-date="${x.date}" role="button" tabindex="0" aria-label="${x.date}: balance ${esc(fmt(x.balance))}" title="${x.date}: ${esc(fmt(x.balance))}"></div>`).join('');
   const day = _cfPick && p.days.find(x => x.date === _cfPick);
   const pop = day ? `<div class="cf-pop"><div style="font-weight:600;margin-bottom:4px">${_cfFmtDay(day.date)} · balance ${fmt(day.balance)}</div>`
     + (day.items.length ? day.items.map(it => `<div class="cf-pop-row"><span>${esc(_cfKind[it.kind] || it.kind)} · ${esc(it.name)}</span><span style="font-family:var(--mono)">${it.amount > 0 ? '+' : '−'}${fmt(Math.abs(it.amount))}</span></div>`).join('') : '<div style="color:var(--ink3)">Nothing scheduled — the balance carries over.</div>') + '</div>' : '';
@@ -6747,7 +6782,7 @@ function discretionaryTileHtml(r) {
   const sg = n => (n < 0 ? '−' : '') + fmt(n);
   const formula = `Remaining Discretionary ÷ Days Left = ${sg(r.remaining)} ÷ ${r.days} = ${sg(r.perDay)}/day (Remaining Discretionary = Wants budget ${fmt(r.target)} − Wants spent ${fmt(r.spent)}; days left include today)`;
   return `<div class="stat ${r.over ? 'danger-hi' : ''}">
-    <div class="stat-lbl">Discretionary / day <span role="button" tabindex="0" data-action="dash-disc-formula" data-formula="${esc(formula)}" title="${esc(formula)}" style="cursor:help;color:var(--ink3)">*</span></div>
+    <div class="stat-lbl">Discretionary / day <span role="button" tabindex="0" aria-label="Show how this is calculated" data-action="dash-disc-formula" data-formula="${esc(formula)}" title="${esc(formula)}" style="cursor:help;color:var(--ink3)">*</span></div>
     <div class="stat-val ${r.over ? 'cr' : 'cg'}">${sg(r.perDay)}/d</div>
     <div style="font-size:10px;color:var(--ink3);margin-top:2px">${r.over ? 'over by ' + fmt(-r.remaining) : fmt(r.remaining) + ' left'} · ${r.days}d incl. today</div></div>`;
 }
@@ -8387,10 +8422,10 @@ function renderEntries() {
     // income (syncBaseIncomeEntry) — still a completely normal, editable,
     // deletable entry; this just flags where it came from at a glance.
     const salaryBadge = e.isSalaryMirror ? '<span class="badge" style="background:var(--s2);color:var(--ink2);font-size:9px;vertical-align:middle;text-transform:none;letter-spacing:0" title="Kept in sync with the Overview\'s monthly income field">Overview</span>' : '';
-    const tagChips = (e.tags||[]).filter(t => t !== ONEOFF_TAG).map(t=>`<span class="tag-chip" data-action="ent-tag-filter" data-tag="${esc(t)}">${esc(t)}</span>`).join('');
+    const tagChips = (e.tags||[]).filter(t => t !== ONEOFF_TAG).map(t=>`<span class="tag-chip" data-action="ent-tag-filter" data-tag="${esc(t)}" role="button" tabindex="0" aria-label="Show entries tagged ${esc(t)}">${esc(t)}</span>`).join('');
     const oneOffChip = isOneOff(e)
-      ? `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Counted in the month, left out of the yearly numbers. Click to count it in the year again." style="background:var(--Abg);color:var(--Am)">one-off ✕</span>`
-      : `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Leave this entry out of the yearly numbers (a big once-only purchase or transfer)" style="opacity:.5">+one-off</span>`;
+      ? `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Counted in the month, left out of the yearly numbers. Click to count it in the year again." style="background:var(--Abg);color:var(--Am)" role="button" tabindex="0" aria-label="One-off: left out of the yearly numbers. Press to count it in the year again">one-off ✕</span>`
+      : `<span class="tag-chip" data-action="ent-oneoff" data-id="${esc(e.id)}" title="Leave this entry out of the yearly numbers (a big once-only purchase or transfer)" style="color:var(--ink3)" role="button" tabindex="0" aria-label="Leave this entry out of the yearly numbers">+one-off</span>`;
     const tagEditBtn = `<span class="tag-chip" data-action="ent-tags-edit" data-id="${esc(e.id)}" title="Edit tags" style="opacity:.5">+tag</span>`;
     // Warranty button (expenses only): bright + dated tooltip when tracked, dim when not — opens the small Warranty dialog
     const wExp = e.type === 'expense' ? warrantyExpiry(e.warrantyStartDate || e.date, e.warrantyMonths) : null;
@@ -13304,6 +13339,53 @@ function yearSummaryYears(thisYear) {
 
 // ── View ─────────────────────────────────────────────────────────────────
 const _yearUI = { year: null, yearsKey: '' };      // screen state only, not data
+// ── Year in review: a printable report and a CSV. The one-off entries that the figures leave out are listed next to them, so nothing is hidden. ──
+const csvCell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s) && isNaN(+s)) s = "'" + s; return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };   // text that starts like a formula is neutralised for Excel
+const yearOneOffEntries = year => (DATA.entries || []).filter(e => isOneOff(e) && _yrOf(e.date) === year).sort((a, b) => a.date.localeCompare(b.date));
+function yearReportHtml(S, oneOffs, generatedISO) {
+  const money = n => (n < 0 ? '−' : '') + fmt(n), tile = (lbl, big, sub, cls) => `<td><div class="lbl">${lbl}</div><div class="big ${cls || ''}">${big}</div>${sub || ''}</td>`;
+  let h = `<h1>Vault Finance — ${esc(String(S.year))}</h1><div class="rp-sub">Year in review · generated ${esc(generatedISO)}</div>`;
+  if (!S.activeMonths) return h + '<p>No entries or income recorded for this year.</p>';
+  h += `<table class="tiles"><tr>${tile('Income', money(S.income))}${tile('Needs', money(S.needs))}${tile('Wants', money(S.wants))}${tile('Saved', money(S.savings), S.savedPct != null ? `<div class="sm">${Math.round(S.savedPct)}% of income</div>` : '')}${tile('Left over', money(S.left), '', S.left >= 0 ? 'good' : 'bad')}</tr></table>`;
+  h += `<h2>Month by month</h2><table><tr><th>Month</th><th class="r">Income</th><th class="r">Needs</th><th class="r">Wants</th><th class="r">Saved</th><th class="r">Spent</th><th class="r">Left</th></tr>`
+    + S.months.map((m, i) => m.hasData ? `<tr><td>${_yrShort[i]}</td><td class="r">${fmt(m.income)}</td><td class="r">${fmt(m.needs)}</td><td class="r">${fmt(m.wants)}</td><td class="r">${fmt(m.savings)}</td><td class="r">${fmt(m.spent)}</td><td class="r ${m.left < 0 ? 'bad' : ''}">${money(m.left)}</td></tr>` : `<tr><td>${_yrShort[i]}</td><td colspan="6" style="color:#888">${m.planned ? 'planned income only' : '—'}</td></tr>`).join('')
+    + `<tr><th>Total</th><th class="r">${fmt(S.income)}</th><th class="r">${fmt(S.needs)}</th><th class="r">${fmt(S.wants)}</th><th class="r">${fmt(S.savings)}</th><th class="r">${fmt(S.spent)}</th><th class="r">${money(S.left)}</th></tr></table>`;
+  if (S.topMerchants.length) h += `<h2>Top merchants</h2><table><tr><th>Name</th><th class="r">Purchases</th><th class="r">Total</th></tr>` + S.topMerchants.map(x => `<tr><td>${esc(x.name)}</td><td class="r">${x.count}</td><td class="r">${fmt(x.total)}</td></tr>`).join('') + `</table>`;
+  if (S.fuel) h += `<h2>Fuel</h2><table><tr><th>Fill-ups</th><th class="r">Litres</th><th class="r">Cost</th><th class="r">Average €/L</th></tr><tr><td>${S.fuel.n}</td><td class="r">${S.fuel.liters.toFixed(1)} L</td><td class="r">${fmt(S.fuel.cost)}</td><td class="r">${S.fuel.avgPpl.toFixed(3)} €</td></tr></table>`;
+  if (oneOffs.length) {
+    const sp = oneOffs.filter(e => e.type === 'expense').reduce((a, e) => a + +e.amount, 0), inc = oneOffs.filter(e => e.type === 'income').reduce((a, e) => a + +e.amount, 0);
+    h += `<h2>One-off entries left out of the figures above</h2><table><tr><th>Date</th><th>Description</th><th>Type</th><th class="r">Amount</th></tr>`
+      + oneOffs.map(e => `<tr><td style="text-align:left">${esc(e.date)}</td><td>${esc(e.desc || '—')}</td><td>${esc(e.type)}</td><td class="r">${fmt(e.amount)}</td></tr>`).join('') + `</table>`
+      + `<div class="rp-note">They are in your ledger, the months and your accounts, but not in the year figures: ${oneOffs.length} entr${oneOffs.length === 1 ? 'y' : 'ies'}${sp ? ', ' + fmt(sp) + ' spent' : ''}${inc ? ', ' + fmt(inc) + ' received' : ''}.</div>`;
+  }
+  return h + `<div class="rp-note">Figures follow the Overview. Saved = savings entries; left over = income − everything spent, savings included.</div>`;
+}
+function yearCsv(S, oneOffs) {
+  const rows = [['Year in review', S.year], [], ['Month', 'Income', 'Needs', 'Wants', 'Saved', 'Spent', 'Left']];
+  S.months.forEach(m => rows.push([m.month, m.income, m.needs, m.wants, m.savings, m.spent, m.left]));
+  rows.push(['Total', S.income, S.needs, S.wants, S.savings, S.spent, S.left], [], ['Top merchants', 'Purchases', 'Total']);
+  S.topMerchants.forEach(x => rows.push([x.name, x.count, x.total]));
+  rows.push([], ['One-off entries left out of the figures above (still in the months and accounts)'], ['Date', 'Description', 'Type', 'Amount']);
+  oneOffs.forEach(e => rows.push([e.date, e.desc || '', e.type, e.amount]));
+  return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+function downloadText(name, text, type) {
+  const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type: type || 'text/csv;charset=utf-8' })), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function openYearReport() {
+  const y = _yearUI.year, S = yearSummary(y);
+  if (!S.activeMonths) return toast(`No data for ${y} yet.`, 1);
+  el('report-sheet').innerHTML = yearReportHtml(S, yearOneOffEntries(y), ymd());
+  el('report-overlay').classList.add('open'); document.body.classList.add('report-open');
+  if (_reportPrevTitle === null) _reportPrevTitle = document.title;
+  document.title = `Vault Finance ${y}`;                    // becomes the suggested PDF file name
+  const o = el('report-overlay'); if (o.scrollTo) o.scrollTo(0, 0);
+}
+defineActions({
+  'year-review': () => openYearReport(),
+  'year-csv': () => { const y = _yearUI.year, S = yearSummary(y); if (!S.activeMonths) return toast(`No data for ${y} yet.`, 1); downloadText(`vault-finance-${y}.csv`, yearCsv(S, yearOneOffEntries(y))); },
+});
 function renderYearSummary(today = ymd()) {
   const box = el('d-year'), sel = el('year-sel'); if (!box) return;
   const thisYear = +today.slice(0, 4), years = yearSummaryYears(thisYear);
@@ -14803,7 +14885,7 @@ defineActions({
     if (d.entry) return vhJumpToEntry(d.entry);
     nav(d.view);
     if (d.month) { const fm = el('ef-fm'); if (fm) { fm.value = d.month; renderEntries(); } }
-    if (d.sel) setTimeout(() => { const n = document.querySelector(d.sel); if (n) { n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.style.outline = '2px solid var(--Am)'; setTimeout(() => { n.style.outline = ''; }, 2000); } }, 60);
+    if (d.sel) setTimeout(() => { const n = document.querySelector(d.sel); if (n) { n.scrollIntoView({ behavior: (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth', block: 'center' }); n.style.outline = '2px solid var(--Am)'; setTimeout(() => { n.style.outline = ''; }, 2000); } }, 60);
   },
 });
 // Data health check: add the items behind each warning.
@@ -18787,16 +18869,17 @@ function tripDefaultPlan() {
     { kind: 'km', name: 'Car', perKm: car ? Math.round(car.perKm * 1000) / 1000 : null }] };
 }
 function tripFormHtml(plan, car) {
-  const num = (i, f, v, ph, w) => `<input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : esc(String(v))}" placeholder="${esc(ph)}" style="width:${w}px;font-family:var(--mono);font-size:13px" data-i="${i}" data-f="${f}" data-action-input="trip-field">`;
-  const sel = (i, f, v, opts) => `<select data-i="${i}" data-f="${f}" data-action-change="trip-field" style="font-size:13px">${opts.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const AL = { km: 'Distance one way in km', perMonth: 'Trips a month', round: 'Trip type', kind: 'Kind', period: 'Valid for', price: 'Price', perKm: 'Cost per km', extra: 'Extra per one-way trip', fixed: 'Fixed per month' }, al = (i, f) => `${AL[f] || f}${i === 'plan' ? '' : ' of option ' + (+i + 1)}`;
+  const num = (i, f, v, ph, w) => `<input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : esc(String(v))}" placeholder="${esc(ph)}" aria-label="${esc(al(i, f))}" style="width:${w}px;font-family:var(--mono);font-size:13px" data-i="${i}" data-f="${f}" data-action-input="trip-field">`;
+  const sel = (i, f, v, opts) => `<select aria-label="${esc(al(i, f))}" data-i="${i}" data-f="${f}" data-action-change="trip-field" style="font-size:13px">${opts.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const lbl = t => `<span style="font-size:11px;color:var(--ink3)">${esc(t)}</span>`;
   const head = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">`
-    + `<div>${lbl('Route (optional name)')}<br><input type="text" maxlength="60" value="${esc(plan.name || '')}" placeholder="e.g. Home → Vienna" style="width:180px" data-i="plan" data-f="name" data-action-input="trip-field"></div>`
+    + `<div>${lbl('Route (optional name)')}<br><input type="text" maxlength="60" value="${esc(plan.name || '')}" placeholder="e.g. Home → Vienna" aria-label="Route name" style="width:180px" data-i="plan" data-f="name" data-action-input="trip-field"></div>`
     + `<div>${lbl('Distance one way (km)')}<br>${num('plan', 'km', plan.km, '60', 90)}</div>`
     + `<div>${lbl('Trip type')}<br>${sel('plan', 'round', plan.round ? 'round' : 'one', [['one', 'One way'], ['round', 'Round trip']])}</div>`
     + `<div>${lbl(plan.round ? 'Round trips a month' : 'One-way trips a month')}<br>${num('plan', 'perMonth', plan.perMonth, '8', 90)}</div></div>`;
   const rows = (plan.opts || []).map((o, i) => `<div style="border:.5px solid var(--bdr);border-radius:var(--rsm);padding:8px 10px;margin-bottom:8px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">`
-    + `<div>${lbl('Name')}<br><input type="text" maxlength="40" value="${esc(o.name || '')}" style="width:130px" data-i="${i}" data-f="name" data-action-input="trip-field"></div>`
+    + `<div>${lbl('Name')}<br><input type="text" maxlength="40" value="${esc(o.name || '')}" aria-label="Name of option ${i + 1}" style="width:130px" data-i="${i}" data-f="name" data-action-input="trip-field"></div>`
     + `<div>${lbl('Kind')}<br>${sel(i, 'kind', o.kind, [['trip', 'Ticket per trip'], ['pass', 'Pass'], ['km', 'Per km (car, taxi…)']])}</div>`
     + (o.kind === 'pass' ? `<div>${lbl('Valid for')}<br>${sel(i, 'period', o.period || 'month', [['day', 'a day'], ['week', 'a week'], ['month', 'a month'], ['year', 'a year']])}</div>` : '')
     + `<div>${lbl(o.kind === 'trip' ? 'Price per one-way trip (€)' : o.kind === 'km' ? 'Cost per km (€)' : 'Pass price (€)')}<br>${num(i, o.kind === 'km' ? 'perKm' : 'price', o.kind === 'km' ? o.perKm : o.price, o.kind === 'km' ? '0.30' : '0', 90)}</div>`
@@ -24069,6 +24152,33 @@ function runSmokeTest() {
         expect(v.entries[0].tags.join(), 'food,one-off', 'tagged through commit(), other tags kept'); undo(); expect(v.entries[0].tags.join(), 'food', 'Undo takes the tag off again');
       } finally { DATA = keep; }
     });
+    test('deleted records: a delete leaves a tombstone (Undo removes it); a merge keeps it deleted unless edited later; tombstones union; fuel lists are not tombstoned', () => {
+      const v = { entries: [{ id: 'a', amount: 1 }, { id: 'b', amount: 2 }], fuel: [{ id: 'f1' }] }; let undo = null; const io = { save() {}, render() {}, toast: (m, e, u) => { undo = u; } };
+      commitCore(() => v, 'del', d => { d.entries = d.entries.filter(e => e.id !== 'a'); }, { touch: ['entries'] }, io);
+      expectTrue(!!(v.deleted && v.deleted.entries && v.deleted.entries.a), 'tombstone written for the removed record'); expect(v.deleted.entries.b, undefined, 'and only for it');
+      undo(); expect(v.entries.length, 2, 'Undo brings the record back'); expect(v.deleted && v.deleted.entries && v.deleted.entries.a, undefined, 'and takes the tombstone away');
+      commitCore(() => v, 'fuel', d => { d.fuel = []; }, { touch: ['fuel'] }, io); expect(v.deleted && v.deleted.fuel, undefined, 'fuel lists are never tombstoned (a car switch moves them)');
+      const mk = (entries, deleted) => ({ ...FRESH(), entries, ...(deleted ? { deleted } : {}) });
+      const x = { id: 'x', date: '2026-01-01', type: 'expense', category: 'needs', amount: 5, desc: 'x', tags: [] };
+      expect(mergeVaultData(mk([x]), mk([], { entries: { x: '2026-02-01T00:00:00.000Z' } })).entries.length, 0, 'deleted on the other device, untouched here → stays deleted');
+      expect(mergeVaultData(mk([], { entries: { x: '2026-02-01T00:00:00.000Z' } }), mk([x])).entries.length, 0, 'the same the other way round');
+      expect(mergeVaultData(mk([{ ...x, updatedAt: '2026-03-01T00:00:00.000Z' }]), mk([], { entries: { x: '2026-02-01T00:00:00.000Z' } })).entries.length, 1, 'edited after the deletion → the edit wins');
+      const m3 = mergeVaultData(mk([], { entries: { x: '2026-02-01T00:00:00.000Z', y: '2026-01-01T00:00:00.000Z' } }), mk([], { entries: { x: '2026-03-01T00:00:00.000Z' } }));
+      expect(m3.deleted.entries.x, '2026-03-01T00:00:00.000Z', 'the newest date per id'); expect(Object.keys(m3.deleted.entries).sort().join(), 'x,y', 'union');
+      expect('deleted' in mergeVaultData(FRESH(), FRESH()), false, 'no key when neither device has one');
+    });
+    test('year in review: the report and the CSV carry the figures and list the one-offs left out; text is escaped; formulas are neutralised', () => {
+      const keep = DATA;
+      try {
+        const E = (id, date, type, category, amount, desc, tags) => ({ id, date, type, category, amount, desc, tags: tags || [] });
+        DATA = { ...FRESH(), incomes: { '2026-11': { amount: 3000, formula: null } }, entries: [E('a', '2026-11-05', 'expense', 'needs', 200, 'Rent'), E('b', '2026-11-10', 'expense', 'wants', 20000, '=HYPERLINK("x")<b>', ['one-off'])] };
+        const S = yearSummary(2026), oo = yearOneOffEntries(2026), h = yearReportHtml(S, oo, '2026-12-13'), csv = yearCsv(S, oo);
+        expectTrue(h.includes('Year in review') && h.includes('One-off entries left out') && h.includes('Rent'), 'figures, top merchants and the one-off section');
+        expectTrue(!h.includes('<b>') && h.includes('&lt;b&gt;'), 'record text is escaped'); expect(oo.length, 1, 'one one-off');
+        expectTrue(csv.includes('Rent,1,200') && csv.includes("\"'=HYPERLINK(") && csv.split('\r\n')[0] === 'Year in review,2026', 'CSV rows, and a leading = is defused with an apostrophe');
+        expect(csvCell('a,b'), '"a,b"', 'commas are quoted'); expect(csvCell(-5), '-5', 'numbers are untouched');
+      } finally { DATA = keep; }
+    });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
   }
@@ -24176,6 +24286,13 @@ function mergeVaultData(local, remote) {
     merged.cars = c.cars; merged.activeCar = c.activeCar;
     merged.fuel = c.top.fuel; merged.tires = c.top.tires; merged.carService = c.top.carService; merged.insurance = c.top.insurance;
     merged.fuelSettings = { ...(local.fuelSettings || {}), tankSize: c.top.tankSize };
+  }
+  // Deleted records (tombstones): the union, newest date per id. A record deleted on any device stays deleted unless it was edited AFTER the deletion (then the edit wins).
+  if (local.deleted || remote.deleted) {
+    const L = local.deleted || {}, R = remote.deleted || {}, out = {};
+    new Set([...Object.keys(L), ...Object.keys(R)]).forEach(k => { const a = L[k] || {}, b = R[k] || {}, m = { ...b }; Object.keys(a).forEach(id => { if (!m[id] || a[id] > m[id]) m[id] = a[id]; }); out[k] = m; });
+    merged.deleted = out;
+    TOMBSTONE_LISTS.forEach(k => { if (Array.isArray(merged[k]) && out[k]) merged[k] = merged[k].filter(r => !(r && out[k][r.id] && out[k][r.id] >= String(r.updatedAt || ''))); });
   }
   return merged;
 }
