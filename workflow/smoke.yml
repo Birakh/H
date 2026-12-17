@@ -3,7 +3,8 @@ name: Smoke test
 # Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation, failed first-party request,
 # failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
 # unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review),
-# plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes).
+# plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes),
+# plus the phone layout (what you see first, folded Add entry, grouped Settings) and text contrast.
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
 
 on:
@@ -347,6 +348,68 @@ jobs:
             if (!/^\ufeffYear in review,/.test(body)) throw new Error('csv does not start with the title row');
           });
 
+
+          // ═════════ layout (phone): what you see first ═════════
+          await step('phone layout: month navigation first, income as one line, Getting started compact', async () => {
+            const P = await newDevice('phone-ui', { width: 390, height: 844 });
+            await unlock(P);
+            const pg = P.page;
+            await pg.click('#bnav [data-view="dash"]');
+            const s = await pg.evaluate(() => ({ closed: document.getElementById('inc-box').classList.contains('closed'), nav: document.getElementById('d-month-nav').getBoundingClientRect().top, inc: document.getElementById('inc-box').getBoundingClientRect().top }));
+            if (s.closed) throw new Error('with no income saved the income box must be open');
+            if (!(s.nav < s.inc)) throw new Error('the month navigation must come before the income');
+            await pg.fill('#d-income', '3200'); await pg.click('[data-action="dash-income-save"]');
+            await pg.waitForFunction(() => document.getElementById('inc-box').classList.contains('closed'), null, { timeout: 5000 });
+            const sum = await pg.textContent('#inc-sum-amt'); if (!/3\D?200/.test(sum)) throw new Error('income summary shows: ' + sum);
+            if (await pg.isVisible('#d-income')) throw new Error('the income field should be folded away once saved');
+            await pg.click('#inc-toggle'); if (!(await pg.isVisible('#d-income'))) throw new Error('Edit did not open the income field');
+            await pg.click('#inc-toggle'); if (await pg.isVisible('#d-income')) throw new Error('Hide did not fold the income field');
+            const gs = await pg.textContent('#d-started'); if (!/Getting started · \d of 5/.test(gs) || !/Show steps/.test(gs)) throw new Error('Getting started is not compact: ' + gs.slice(0, 120));
+            await pg.click('[data-action="sh-started-toggle"]'); if (!/Collapse/.test(await pg.textContent('#d-started'))) throw new Error('Show steps did not open the steps');
+            const stats = await pg.evaluate(() => { const e = [...document.querySelectorAll('.stat-lbl, .stat-label')].find(x => /Left to spend/i.test(x.textContent)); return e ? Math.round(e.getBoundingClientRect().top) : null; });
+            await P.ctx.close();
+          });
+          await step('phone layout: the ledger comes right after a folded Add entry; adding an entry folds it again', async () => {
+            const P = await newDevice('phone-ui2', { width: 390, height: 844 });
+            await unlock(P); const pg = P.page;
+            await pg.click('#bnav [data-view="entries"]');
+            const o = await pg.evaluate(() => ({ closed: document.getElementById('add-card').classList.contains('closed'), ledger: document.getElementById('ent-body').closest('table').getBoundingClientRect().top, recur: document.getElementById('recur-list').getBoundingClientRect().top, role: document.querySelector('#add-card .card-title').getAttribute('role') }));
+            if (!o.closed) throw new Error('Add entry should be folded when entries exist');
+            if (!(o.ledger < o.recur)) throw new Error(`the ledger (${Math.round(o.ledger)}) must come before the recurring tools (${Math.round(o.recur)})`);
+            if (o.role !== 'button') throw new Error('the folded title must be a button for keyboard and screen readers');
+            if (await pg.isVisible('#ef-desc')) throw new Error('the form fields are still visible while folded');
+            await pg.click('#add-card .card-title'); if (!(await pg.isVisible('#ef-desc'))) throw new Error('tapping the title did not open the form');
+            await pg.fill('#ef-desc', 'Phone coffee'); await pg.fill('#ef-amt', '4'); await pg.click('[data-action="ef-add"]');
+            await pg.waitForFunction(() => DATA.entries.some(e => e.desc === 'Phone coffee'), null, { timeout: 5000 });
+            if (await pg.isVisible('#ef-desc')) throw new Error('the form did not fold after adding');
+            await P.ctx.close();
+          });
+          await step('settings: grouped with jump links, advanced at the end, danger zone last', async () => {
+            const P = await newDevice('phone-ui3', { width: 390, height: 844 });
+            await unlock(P); const pg = P.page;
+            await pg.click('#bnav [data-view="settings"]');
+            const r = await pg.evaluate(() => { const cards = [...document.querySelectorAll('#sec-settings > .card')], title = c => (c.querySelector('.card-title') || {}).textContent.trim().replace(/\s+/g, ' '), idx = re => cards.findIndex(c => re.test(title(c)));
+              return { chips: [...document.querySelectorAll('.set-jump [data-g]')].map(b => b.textContent), budget: idx(/^Budget splits/), formula: idx(/^Formula variables/), danger: idx(/^Danger zone/), n: cards.length, groups: [...document.querySelectorAll('.set-group')].map(g => g.textContent) }; });
+            if (r.chips.length < 4) throw new Error('jump links: ' + r.chips.join(', '));
+            if (!(r.budget >= 0 && r.formula > r.budget)) throw new Error('Formula variables must come after the budget settings: ' + JSON.stringify(r));
+            if (r.danger !== r.n - 1) throw new Error('the Danger zone must be last: ' + JSON.stringify(r));
+            await pg.click('.set-jump [data-g="health"]'); await pg.waitForTimeout(900);
+            const top = await pg.evaluate(() => Math.round(document.getElementById('set-g-health').getBoundingClientRect().top));
+            if (top < 0 || top > 300) throw new Error('the Health group is not at the top after the jump link: ' + top);
+            await P.ctx.close();
+          });
+          await step('readable text: the grey hint text reaches 4.5:1 on cards in light and dark mode; the sync badge says what it means', async () => {
+            const r = await A.page.evaluate(() => {
+              const lum = c => { const m = c.match(/\d+(\.\d+)?/g).map(Number), f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(m[0]) + .7152 * f(m[1]) + .0722 * f(m[2]); };
+              const res = v => { const d = document.createElement('div'); d.style.color = v; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+              const cr = (a, b) => { const x = lum(res(a)), y = lum(res(b)); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+              const out = {}; const keep = document.documentElement.dataset.theme;
+              for (const th of ['light', 'dark']) { document.documentElement.dataset.theme = th; out[th] = { ink3: cr('var(--ink3)', 'var(--s1)'), ink2: cr('var(--ink2)', 'var(--s1)') }; }
+              document.documentElement.dataset.theme = keep; out.badge = document.getElementById('sync-badge').textContent; return out;
+            });
+            for (const th of ['light', 'dark']) if (r[th].ink3 < 4.5 || r[th].ink2 < 4.5) throw new Error(`${th}: contrast ink3 ${r[th].ink3.toFixed(2)}, ink2 ${r[th].ink2.toFixed(2)}`);
+            if (/idle/.test(r.badge)) throw new Error('the sync badge still says idle');
+          });
 
           // ═════════ outside services (ECB, exchange rates, oil relays): mocked, including their failure modes ═════════
           const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true };
