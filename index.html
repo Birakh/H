@@ -896,6 +896,22 @@ label.chk-label{display:flex;align-items:center;gap:6px;cursor:pointer;font-size
 </style>
 <style id="bnav-css">
 .bnav{display:none}
+/* readable grey text: the old greys were 2.3:1 on cards (WCAG AA wants 4.5:1) */
+:root{--ink2:#4d4c44;--ink3:#6b6a61;--chart-txt:#6b6a61;--chart-leg:#4d4c44}
+[data-theme=dark]{--ink2:#a8a79d;--ink3:#9a998f;--chart-txt:#9a998f;--chart-leg:#a8a79d}
+/* a checkbox label is a sentence, not a small-caps field label */
+label:has(>input[type=checkbox]),.fg label:has(input[type=checkbox]),input[type=checkbox]+label{text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;color:var(--ink2)}
+#inc-box.closed #inc-body{display:none}
+.set-jump{display:flex;gap:6px;overflow-x:auto;padding:6px 0 8px;position:sticky;top:52px;z-index:20;background:var(--bg);scrollbar-width:thin}
+.set-jump .btn{white-space:nowrap;flex:0 0 auto}
+.set-group{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:22px 2px 8px;scroll-margin-top:96px}
+@media(max-width:639.98px){
+  #add-card.closed>:not(.card-title){display:none!important}
+  #add-card .card-title{display:flex;align-items:center;justify-content:space-between;cursor:pointer;margin-bottom:0}
+  #add-card:not(.closed) .card-title{margin-bottom:12px}
+  #add-card .card-title::after{content:'▾';color:var(--ink3);font-size:14px}
+  #add-card:not(.closed) .card-title::after{content:'▴'}
+}
 button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.tag-chip:focus-visible,.bnav-btn:focus-visible{outline:2px solid var(--Bm);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media(max-width:639.98px){
@@ -1047,7 +1063,7 @@ button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:fo
     </div>
     <div class="h-right">
       <span class="unsaved-dot" id="unsaved-dot" title="Unsaved local changes"></span>
-      <span class="sync-badge" id="sync-badge" title="Sync status">idle</span>
+      <span class="sync-badge" id="sync-badge" title="Sync status">up to date</span>
       <span class="streak-badge" id="streak-badge" title="Savings streak" style="display:none"></span>
       <button class="btn xs ghost" data-action="sh-cmdk-open" title="Search everything (⌘K)">🔍</button>
       <button class="btn xs ghost" data-action="sh-wizard-open" title="Month setup wizard">🗓</button>
@@ -1293,7 +1309,23 @@ button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:fo
     <!-- OVERVIEW -->
     <section id="sec-dash" class="section active">
       <div class="card" id="started-card" style="display:none"><div id="d-started"></div></div>
-      <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+      <div id="d-top" style="margin-bottom:14px">
+        <div id="d-month-nav" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+          <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="-1" title="Previous month" style="padding:2px 8px">◀</button>
+          <input type="month" id="d-month" aria-label="Month" data-action-change="dash-month-change" style="width:auto">
+          <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="1" title="Next month" style="padding:2px 8px">▶</button>
+          <button type="button" class="btn xs ghost" data-action="dash-month-today" title="Jump to current month">Today</button>
+          <button class="btn xs info" data-action="dash-what-if" title="What-if planner">What-if</button>
+          <button class="btn xs ghost" data-action="dash-report" title="Printable monthly report — save it as a PDF">📄 Report</button>
+          <button class="btn xs ghost" data-action="ov-customize-toggle" title="Choose which Overview cards to show, fold or reorder">⚙ Customize</button>
+        </div>
+        <div id="inc-box">
+          <div id="inc-summary" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span style="font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--ink3)">Income</span>
+            <b id="inc-sum-amt" style="font-family:var(--mono);font-size:15px"></b>
+            <button class="btn xs ghost" id="inc-toggle" data-action="inc-toggle" aria-expanded="false" aria-controls="inc-body">Edit</button>
+          </div>
+          <div id="inc-body" style="margin-top:8px">
         <div>
           <label>Monthly income</label>
           <div style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">
@@ -1319,14 +1351,7 @@ button:focus-visible,[role=button]:focus-visible,summary:focus-visible,select:fo
             <span id="d-planned-lbl" style="font-size:11px;color:var(--ink3)"></span>
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="-1" title="Previous month" style="padding:2px 8px">◀</button>
-          <input type="month" id="d-month" aria-label="Month" data-action-change="dash-month-change" style="width:auto">
-          <button type="button" class="btn xs ghost" data-action="dash-month-shift" data-delta="1" title="Next month" style="padding:2px 8px">▶</button>
-          <button type="button" class="btn xs ghost" data-action="dash-month-today" title="Jump to current month">Today</button>
-          <button class="btn xs info" data-action="dash-what-if" title="What-if planner">What-if</button>
-          <button class="btn xs ghost" data-action="dash-report" title="Printable monthly report — save it as a PDF">📄 Report</button>
-          <button class="btn xs ghost" data-action="ov-customize-toggle" title="Choose which Overview cards to show, fold or reorder">⚙ Customize</button>
+          </div>
         </div>
       </div>
 
@@ -4370,7 +4395,7 @@ function markDirty() {
   const dot = el('unsaved-dot');
   if (dot) dot.classList.add('show');
   const badge = el('sync-badge');
-  if (badge && badge.textContent === 'idle') badge.classList.add('dirty');
+  if (badge && badge.textContent === 'up to date') badge.classList.add('dirty');
 }
 function markClean() {
   _isDirty = false;
@@ -5042,7 +5067,7 @@ async function ghPush() {
     }
   );
 }
-function setSyncBadge(s) { el('sync-badge').textContent = s||'idle'; }
+function setSyncBadge(s) { el('sync-badge').textContent = s||'up to date'; }
 function updateLastSync() {
   const ls = DATA?.meta?.lastSync;
   el('last-sync').textContent = ls ? `Last synced ${new Date(ls).toLocaleTimeString()}` : '';
@@ -5789,6 +5814,48 @@ function a11yLinkLabels() {
   document.querySelectorAll('[data-action="ov-title-fold"]').forEach(e => { e.setAttribute('role', 'button'); e.setAttribute('tabindex', '0'); });
 }
 a11yLinkLabels();
+// Layout: Entries shows the ledger right after "Add entry" (import, recurring, duplicates and installments follow it); Settings is grouped with jump links.
+const _phone = window.matchMedia ? matchMedia('(max-width:639.98px)') : null;
+let _addOpen = null;          // null = automatic on a phone: open only while there are no entries; true / false = the user's choice
+function addCardSync() {
+  const card = el('add-card'); if (!card) return;
+  const open = _addOpen === null ? !(DATA && DATA.entries && DATA.entries.length) : _addOpen, t = card.querySelector('.card-title'), phone = !!(_phone && _phone.matches);
+  card.classList.toggle('closed', !open);
+  if (t) { if (phone) { t.setAttribute('role', 'button'); t.setAttribute('tabindex', '0'); t.setAttribute('aria-expanded', String(open)); } else { ['role', 'tabindex', 'aria-expanded'].forEach(a => t.removeAttribute(a)); } }
+}
+function arrangeTabs() {
+  const ent = el('sec-entries');
+  if (ent && ent.children && !ent.dataset.arranged) {
+    const kids = Array.from(ent.children), add = kids[0];
+    if (add && add.classList.contains('card')) {
+      add.id = 'add-card'; const t = add.querySelector('.card-title'); if (t) t.setAttribute('data-action', 'add-toggle');
+      kids.filter((c, i) => i > 0 && c.classList.contains('card')).forEach(c => ent.appendChild(c));        // after the ledger table
+    }
+    ent.dataset.arranged = '1';
+  }
+  const set = el('sec-settings');
+  if (set && set.children && !set.dataset.arranged) {
+    const GROUPS = [['budget', 'Budget & accounts', /^(Budget splits|Accounts|Income rows|Appearance|Regional|Budget notifications)/], ['sync', 'Sync & backup', /^(Sync & auto|Export data|Point-in-time|Switch vault|Quick unlock)/],
+                    ['health', 'Health & checks', /^(Vault health|Data health|Connection check|Sync audit|Self-test|Smoke test)/], ['advanced', 'Advanced', /./]];
+    const title = c => ((c.querySelector('.card-title') || {}).textContent || '').trim().replace(/\s+/g, ' ');
+    const cards = Array.from(set.children).filter(c => c.classList.contains('card')), danger = cards.find(c => /^Danger zone/.test(title(c))), placed = new Set(), frag = document.createDocumentFragment(), chips = [];
+    GROUPS.forEach(([id, label, re]) => {
+      const mine = cards.filter(c => !placed.has(c) && c !== danger && re.test(title(c))); if (!mine.length) return;
+      mine.forEach(c => placed.add(c));
+      const h = document.createElement('div'); h.className = 'set-group'; h.id = 'set-g-' + id; h.textContent = label; frag.appendChild(h); mine.forEach(c => frag.appendChild(c)); chips.push([id, label]);
+    });
+    if (danger) frag.appendChild(danger);
+    const bar = document.createElement('nav'); bar.className = 'set-jump'; bar.setAttribute('aria-label', 'Settings sections');
+    bar.innerHTML = chips.map(([id, label]) => `<button class="btn xs ghost" data-action="set-jump" data-g="${id}">${esc(label)}</button>`).join('');
+    set.insertBefore(bar, set.firstChild); set.appendChild(frag); set.dataset.arranged = '1';
+  }
+}
+defineActions({
+  'add-toggle': () => { if (!(_phone && _phone.matches)) return; const card = el('add-card'); _addOpen = card.classList.contains('closed'); addCardSync(); if (_addOpen) { const d = el('ef-desc'); if (d) d.focus(); } },
+  'set-jump': t => { const g = el('set-g-' + t.dataset.g); if (g) g.scrollIntoView({ behavior: (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth', block: 'start' }); },
+});
+arrangeTabs();
+if (_phone && _phone.addEventListener) _phone.addEventListener('change', addCardSync);
 function boot() {
   // Overview should always open on the real current month/day — a stale month left
   // over from a previous session (e.g. app was last viewed in June, reopened in July)
@@ -5934,8 +6001,23 @@ function onMonthChange() {
   renderDash();
 }
 
+// ── Overview top: the income is one line once this month has it; "Getting started" is one line once you are under way ──
+let _incOpen = null;        // null = automatic (open only while this month has no income); true / false = the user's choice
+let _startedOpen = false;
+function incBoxSync() {
+  const box = el('inc-box'); if (!box) return;
+  const saved = DATA.incomes && DATA.incomes[curMonth()], has = !!(saved && saved.amount > 0), open = _incOpen === null ? !has : _incOpen;
+  box.classList.toggle('closed', !open);
+  el('inc-sum-amt').textContent = has ? fmt(saved.amount) : 'not set yet';
+  const b = el('inc-toggle'); b.textContent = open ? 'Hide' : (has ? 'Edit' : 'Set income'); b.setAttribute('aria-expanded', String(open));
+}
+defineActions({
+  'inc-toggle': () => { const box = el('inc-box'); if (!box) return; _incOpen = box.classList.contains('closed'); incBoxSync(); if (_incOpen) { const i = el('d-income'); if (i) i.focus(); } },
+  'sh-started-toggle': () => { _startedOpen = !_startedOpen; renderStarted(); },
+});
 function renderDash() {
   renderStarted();
+  incBoxSync();
   const month   = curMonth();
   // Only show income that was explicitly saved for this month — never fall back to global
   const savedInc = DATA.incomes[month];
@@ -8349,6 +8431,7 @@ defineActions({
 });
 
 function renderEntries() {
+  addCardSync();
   // Sync entry date only when the viewed month doesn't match — preserve user edits
   const curDateVal = el('ef-date').value;
   if (!curDateVal || ym(curDateVal) !== curMonth()) {
@@ -12571,10 +12654,15 @@ function renderStarted() {
   const card = el('started-card'), box = el('d-started'); if (!card || !box) return;
   if (startedHiddenIn(window.localStorage)) { card.style.display = 'none'; return; }
   const steps = startedSteps(DATA), done = steps.filter(s => s.done).length, all = done === steps.length; card.style.display = '';
+  if (!all && !_startedOpen && done >= 2) {   // under way: one line instead of the whole card
+    box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px"><strong>Getting started · ${done} of ${steps.length}</strong><span style="flex:1;min-width:0;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">next: ${esc((steps.find(s => !s.done) || {}).label || '')}</span><button class="btn xs ghost" data-action="sh-started-toggle" aria-expanded="false">Show steps</button></div>`;
+    return;
+  }
   box.innerHTML = `<div style="display:flex;align-items:center;justify-content:flex-start;gap:12px;flex-wrap:wrap"><div style="font-size:13px;font-weight:600">${all ? 'All set — you are up and running 🎉' : `Getting started · ${done} of ${steps.length}`}</div><span><button class="btn xs ghost" data-action="sh-started-help">Open the guide</button> <button class="btn xs ${all ? 'primary' : 'ghost'}" data-action="sh-started-hide">${all ? 'Hide this' : 'Hide'}</button></span></div>`
     + `<div style="height:5px;border-radius:3px;background:var(--s2);margin:8px 0 6px;overflow:hidden"><div style="height:100%;width:${Math.round(done / steps.length * 100)}%;background:var(--G);transition:width .3s"></div></div>`
     + steps.map(s => `<div style="display:flex;align-items:flex-start;gap:10px;padding:6px 0"><span aria-hidden="true" style="flex:0 0 18px;height:18px;border-radius:50%;border:1.5px solid ${s.done ? 'var(--G)' : 'var(--bdr2)'};background:${s.done ? 'var(--G)' : 'transparent'};color:#fff;font-size:11px;line-height:15px;text-align:center">${s.done ? '✓' : ''}</span>`
       + `<div style="flex:1;min-width:0"><div style="font-size:13px;${s.done ? 'color:var(--ink3);text-decoration:line-through' : 'font-weight:500'}">${esc(s.label)}</div>${s.done ? '' : `<div style="font-size:12px;color:var(--ink3)">${esc(s.hint)}</div>`}${!s.done && s.go ? `<div style="margin-top:5px"><button class="btn xs" data-action="sh-started-go" data-go="${esc(s.go)}">Go</button></div>` : ''}</div></div>`).join('');
+  if (!all) box.firstElementChild && box.firstElementChild.insertAdjacentHTML('beforeend', `<button class="btn xs ghost" data-action="sh-started-toggle" aria-expanded="true">Collapse</button>`);
 }
 defineActions({
   'sh-started-go':   t => { const g = t.dataset.go; if (g === 'income') { const i = el('d-income'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } } else if (g === 'entries') { nav('entries'); setTimeout(() => { el('qa-desc')?.focus() || el('ef-desc')?.focus(); }, 60); } else if (g === 'settings') nav('settings'); },
@@ -16402,7 +16490,7 @@ defineActions({
   'dash-income-input'    : () => { onIncomeInput(); updateIncomeHelper(); },
   'dash-income-change'   : () => { if (VIEW === 'dash') preserveScroll(renderDash); },   // you left the field: the tiles that depend on income catch up (typing itself never redraws)
   'dash-income-key'      : (t, ev) => { if (ev.key === 'Enter') saveMonthIncome(); },
-  'dash-income-save'     : () => saveMonthIncome(),
+  'dash-income-save'     : () => { saveMonthIncome(); _incOpen = null; incBoxSync(); },
   'dash-income-copy'     : () => copyIncomeFromLastMonth(),
   'dash-open-tax'        : () => openTax(),
   'dash-income-acct'     : () => onIncomeAcctChange(),
@@ -16500,7 +16588,7 @@ defineActions({
   'ef-tags-focus'       : () => el('tags-input').focus(),
   'ef-tags-key'         : (t, ev) => tagsKeydown(ev),
   'ef-tags-input'       : () => tagsSuggest(),
-  'ef-add'              : () => addEntry(),
+  'ef-add'              : () => { const n = DATA.entries.length; addEntry(); if (DATA.entries.length > n) { _addOpen = false; addCardSync(); } },     // on a phone the form folds away after an entry is added
   'ef-split-toggle'     : () => toggleSplitForm(),
   'ef-inst-toggle'      : () => toggleInstForm(),
   'ef-split-input'      : t => onSplitInput(parseInt(t.dataset.which, 10)),
