@@ -4,7 +4,8 @@ name: Smoke test
 # failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
 # unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review),
 # plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes),
-# plus the phone layout (what you see first, folded Add entry, grouped Settings) and text contrast.
+# plus the phone layout (what you see first, folded Add entry, grouped Settings) and text contrast,
+# plus every chart in the app (cut-off labels, labels on top of each other, marks outside the chart) in many data shapes.
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
 
 on:
@@ -44,7 +45,7 @@ jobs:
           npm install --no-save --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
           npx playwright install --with-deps chromium
 
-      - name: Browser tests (smoke + real-click end-to-end)
+      - name: Browser tests (smoke + real-click end-to-end + charts)
         run: |
           cat > "$RUNNER_TEMP/smoke.mjs" <<'SMOKE_EOF'
           import { createRequire } from 'node:module';
@@ -494,6 +495,78 @@ jobs:
           console.log('\nE2E passed');
           E2E_EOF
 
+          cat > "$RUNNER_TEMP/charts.mjs" <<'CHARTS_EOF'
+          import { createRequire } from 'node:module';
+          const { chromium } = createRequire(process.cwd() + '/')('playwright');
+          const WIDTHS = [390, 1280];
+          const BASE = 'http://127.0.0.1:8080/index.html';
+          const DEMO_JS = "function buildDemo(variant) {\n  variant = variant || 'base';\n  const D = FRESH(), now = new Date(), uidn = (() => { let n = 0; return p => p + (++n); })();\n  const mk = (back, day) => { const d = new Date(now.getFullYear(), now.getMonth() - back, day); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };\n  D.accounts = [{ id: 'a1', name: 'Checking', bank: 'Erste', balance: 2450 }, { id: 'a2', name: 'Savings', bank: 'Erste', balance: 12800 }];\n  const merchants = [['needs', 'Rent', 780, 'Landlord'], ['needs', 'Billa', 64.2, 'Billa'], ['needs', 'Spar', 48.7, 'Spar'], ['wants', 'Restaurant Figlm\u00fcller', 42.5, 'Figlm\u00fcller'], ['wants', 'Netflix', 15.99, 'Netflix'], ['needs', 'Wien Energie', 88, 'Wien Energie'], ['savings', 'Savings transfer', 300, ''], ['wants', 'Cinema', 24, 'Cinema'], ['needs', 'Wiener Linien', 49, 'Wiener Linien'], ['wants', 'Amazon', 36.9, 'Amazon'], ['needs', 'Pharmacy', 18.4, 'Apotheke']];\n  for (let k = 0; k < 14; k++) {\n    const key = mk(k, 1).slice(0, 7); D.incomes[key] = { amount: variant === 'flat' ? 3000 : variant === 'wild' ? (k % 2 ? 150 : 12345) : 3200 + (k % 4) * 60, formula: null }; D.plannedIncome[key] = 3300;\n    merchants.forEach((m, i) => D.entries.push({ id: uidn('e'), date: mk(k, 2 + i * 2), type: m[0] === 'savings' ? 'savings' : 'expense', category: m[0], amount: +(m[2] * (variant === 'wild' ? (i === 0 && k % 4 === 0 ? 40 : 1 + (k % 3)) : variant === 'rising' ? 0.6 + k * 0.08 : variant === 'falling' ? 1.5 - k * 0.07 : variant === 'flat' ? 1 : (1 + ((k * 7 + i * 3) % 9) / 40))).toFixed(2), desc: m[1], tags: i % 3 === 0 ? ['food'] : [], accountId: 'a1' }));\n    if (k % 3 === 0) D.entries.push({ id: uidn('e'), date: mk(k, 20), type: 'income', category: 'income', amount: 450 + k * 10, desc: 'Freelance', tags: [], accountId: 'a1' });\n  }\n  D.savingsGoals = [{ id: 'g1', name: 'Holiday', target: 3000, saved: 1250, deadline: mk(-4, 1), color: '#2f6fed' }, { id: 'g2', name: 'Emergency fund', target: 12000, saved: 9800, deadline: '', color: '#2a9d5f' }, { id: 'g3', name: 'New laptop with a very long name', target: 1800, saved: 150, deadline: mk(-8, 1), color: '#c27b1a' }];\n  D.stocks = [['VWCE', 'EUR', 120, 105.3], ['AAPL', 'USD', 15, 232.1], ['TEVA', 'USD', 200, 18.4]].map(([name, cur, sh, price], i) => ({ id: 's' + i, name, currency: cur, shares: sh, avgBuyPrice: price * 0.9, currentPrice: price, closePrice: price * 0.99, nativeValue: sh * price, priceHistory: Array.from({ length: 40 }, (_, j) => { const d = new Date(now.getTime() - (40 - j) * 864e5 * 3); return { date: d.toISOString().slice(0, 10), price: +(price * (0.85 + 0.15 * (j / 40) + Math.sin(j / 4) * 0.03)).toFixed(2), close: null }; }), history: [{ date: mk(0, 1), value: sh * price }] }));\n  D.nwHistory = Array.from({ length: 60 }, (_, j) => { const d = new Date(now.getTime() - (60 - j) * 864e5 * 7); const nw = variant === 'rising' ? 9000 + j * 400 : variant === 'falling' ? 40000 - j * 600 : variant === 'flat' ? 15000 : variant === 'wild' ? Math.round(-12000 + j * 61000 + Math.sin(j / 2) * 400000) : Math.round(9000 + j * 180 + Math.sin(j / 3) * 700); return { date: d.toISOString().slice(0, 10), nw }; });\n  let odo = 80000; const st = ['OMV G\u00fcrtel', 'Shell Floridsdorf', 'Avanti Simmering', 'BP M\u00f6dling'];\n  D.fuel = Array.from({ length: 34 }, (_, j) => { const back = Math.floor((34 - j) / 2.5), day = 3 + ((j * 7) % 24), km = 380 + (j * 53) % 150; odo += km; const ppl = variant === 'rising' ? +(1.2 + j * 0.02).toFixed(3) : variant === 'falling' ? +(2.1 - j * 0.02).toFixed(3) : variant === 'flat' ? 1.6 : variant === 'wild' ? +(1.1 + (j % 5) * 0.4).toFixed(3) : +(1.55 + Math.sin(j / 5) * 0.12 + j * 0.004).toFixed(3), liters = +(km * 0.087).toFixed(2); return { id: 'f' + j, date: mk(back, day), type: 'Super95', station: st[j % 4], liters, ppl, total: +(liters * ppl).toFixed(2), odo, note: '', fullTank: true, fillType: 'full', levelBefore: null, tripA: km, tripB: null, evMinutes: j % 3 ? 20 + j : null, fuelSaved: j % 2 ? +(0.4 + j / 30).toFixed(2) : null }; }).sort((a, b) => a.date.localeCompare(b.date));\n  D.catalog = [['Milk 1L', 'Billa', 1.25], ['Butter 250g', 'Spar', 2.4], ['Rice 1kg', 'Billa', 2.1]].map(([name, store, p], i) => ({ id: 'c' + i, name, category: 'food', lastPrice: p, priceHistory: Array.from({ length: 9 }, (_, j) => ({ date: mk(8 - j, 5), price: +(p * (1 + Math.sin(j) * 0.08 + j * 0.01)).toFixed(2), store })) }));\n  D.grocery = [{ id: 'gr1', name: 'Milk 1L', qty: 2, price: 1.29, store: 'Billa', category: 'food', bought: false }, { id: 'gr2', name: 'Butter 250g', qty: 1, price: 2.49, store: 'Spar', category: 'food', bought: false }];\n  D.recurring = [{ id: 'r1', desc: 'Rent', amount: 780, type: 'expense', category: 'needs', day: 1, freq: 'monthly' }, { id: 'r2', desc: 'Netflix', amount: 15.99, type: 'expense', category: 'wants', day: 12, freq: 'monthly' }];\n  D.energy = { bills: [] };\n  return D;\n}\n";   // a rich demo vault: 14 months of entries, goals, stocks, fuel, net worth ... in 5 shapes (base, rising, falling, flat, wild)
+          const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+          // Charts: every chart in the app is drawn with rising, falling, flat and wild data (negative and huge numbers), at phone and desktop width,
+          // oil at several times of day, Euribor in several shapes. Any label that is cut off by its chart, any two labels on top of each other,
+          // and any mark drawn outside its chart is a failure.
+          const b = await chromium.launch();
+          const sig = new Map();           // unique issue → where it was first seen
+          const charts = new Set();
+          const AUDIT = () => {
+            const out = [], vis = e => !!(e.getClientRects().length && e.getBoundingClientRect().width > 8);
+            document.querySelectorAll('#screen-app svg, #audit-host svg, #merchant-overlay svg, .modal-overlay.open svg').forEach(svg => {
+              if (!vis(svg) || (svg.closest('.section') && !svg.closest('.section.active') && !svg.closest('#audit-host'))) return;
+              const sr = svg.getBoundingClientRect(), texts = [...svg.querySelectorAll('text')].filter(t => t.textContent.trim() && t.getClientRects().length);
+              const id = svg.id || (svg.closest('[id]') || {}).id || svg.parentElement.className || 'svg';
+              const r = t => t.getBoundingClientRect();
+              texts.forEach(t => { const x = r(t), o = Math.max(sr.left - x.left, x.right - sr.right, sr.top - x.top, x.bottom - sr.bottom); if (o > 0.6) out.push({ id, k: 'clipped', what: t.textContent.trim().slice(0, 22) }); });
+              for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) { const a = r(texts[i]), c = r(texts[j]), w = Math.min(a.right, c.right) - Math.max(a.left, c.left), h = Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top); if (w > 1 && h > 2 && (w * h) / Math.min(a.width * a.height, c.width * c.height) > 0.12) out.push({ id, k: 'overlap', what: texts[i].textContent.trim().slice(0, 12) + ' × ' + texts[j].textContent.trim().slice(0, 12) }); }
+              svg.querySelectorAll('circle, rect, path, line, polyline').forEach(sh => { if (sh.closest('defs, clipPath') || sh.getAttribute('fill') === 'transparent') return; const x = r(sh); if (!x.width && !x.height) return; if (Math.max(sr.left - x.left, x.right - sr.right, sr.top - x.top, x.bottom - sr.bottom) > 2.5) out.push({ id, k: 'shape-outside', what: sh.tagName }); });
+              out.push({ id, k: 'seen' });
+            });
+            return out;
+          };
+          async function pass(p, label) { const res = await p.evaluate(AUDIT); res.forEach(r => { if (r.k === 'seen') { charts.add(r.id); return; } const key = `${r.id} · ${r.k} · ${r.what}`; if (!sig.has(key)) sig.set(key, label); }); }
+          for (const W of WIDTHS) {
+            const ctx = await b.newContext({ serviceWorkers: 'block', viewport: { width: W, height: 900 } });
+            await ctx.route('**/*', r => r.request().url().startsWith('http://127.0.0.1:8080/') ? r.continue() : r.abort());
+            const p = await ctx.newPage(); p.on('pageerror', e => console.log('pageerror', e.message));
+            await p.goto(BASE); await p.addScriptTag({ content: DEMO_JS });
+            for (const variant of ['base', 'rising', 'falling', 'flat', 'wild']) {
+              await p.evaluate(v => { document.getElementById('screen-connect').style.display = 'none'; document.getElementById('screen-app').style.display = 'flex'; DATA = buildDemo(v); boot(); nav('dash'); }, variant);
+              for (const tab of ['dash', 'entries', 'grocery', 'wealth', 'fuel']) {
+                await p.evaluate(t => nav(t), tab); await p.waitForTimeout(700);
+                if (tab === 'wealth') {
+                  // Euribor history, several shapes (the peak at the newest point, at the oldest, flat, two points)
+                  for (const [shape, f] of [['rising', i => 1.2 + i * 0.07], ['falling', i => 3.5 - i * 0.07], ['flat', () => 2.5], ['two', i => 2 + i], ['wave', i => 2 + Math.sin(i / 3)]]) {
+                    await p.evaluate(([shape, n]) => { const el0 = document.getElementById('rm-spark'); if (!el0) return; let c = el0; while (c && c.closest) { const hid = getComputedStyle(c).display === 'none'; if (hid) c.style.display = 'block'; c = c.parentElement; } const g = { rising: i => 1.2 + i * 0.07, falling: i => 3.5 - i * 0.07, flat: () => 2.5, two: i => 2 + i, wave: i => 2 + Math.sin(i / 3) }[shape]; const N = shape === 'two' ? 2 : 24; _rmHistory['3M'] = Array.from({ length: N }, (_, i) => ({ period: '2025-' + String((i % 12) + 1).padStart(2, '0'), value: +g(i).toFixed(3) })); renderEuriborSparkline('3M'); }, [shape, 24]);
+                    await pass(p, `${variant}/${W}px euribor ${shape}`);
+                  }
+                  // compounding calculator chart
+                  await p.evaluate(() => { const w = document.getElementById('wc-chart-wrap'); if (w && typeof wcDrawChart === 'function') { let c = w; while (c && c.closest) { if (getComputedStyle(c).display === 'none') c.style.display = 'block'; c = c.parentElement; } wcDrawChart(300, 0.005, 360, 300 * ((Math.pow(1.005, 360) - 1) / 0.005)); } });
+                }
+                if (tab === 'fuel') {
+                  for (const end of [3, 30, 58]) for (const range of ['1d', '14d', '1mo']) for (const prim of ['brent', 'wti']) {
+                    await p.evaluate(([end, range, prim, variant]) => { const base = new Date(); base.setMinutes(end, 0, 0); const mkSeries = (price, n, step) => Array.from({ length: n }, (_, i) => ({ t: base.getTime() - (n - 1 - i) * step, p: +(price + (variant === 'falling' ? -i * 0.05 : variant === 'flat' ? 0 : i * 0.05) + Math.sin(i / 7) * 0.8).toFixed(2) })); const n = range === '1d' ? 276 : range === '14d' ? 330 : 22, step = range === '1d' ? 300000 : range === '14d' ? 3600000 : 864e5; _oilRange = range; DATA.settings = { ...(DATA.settings || {}), oilBenchmark: prim }; const mk = pr => { const pts = mkSeries(pr, n, step); return { pts, current: pts[pts.length - 1].p, prev: pr, currency: 'USD', ts: Date.now(), source: 'Yahoo', daily: range !== '1d' ? true : undefined }; }; _oilCache.brent = mk(85.7); _oilCache.wti = mk(79.1); const c = document.getElementById('oil-compare'); if (c) c.checked = true; renderOilChart(); }, [end, range, prim, variant]);
+                    await pass(p, `${variant}/${W}px oil end:${end} ${range} ${prim}`);
+                  }
+                }
+                await pass(p, `${variant}/${W}px ${tab}`);
+              }
+              // merchant popup
+              await p.evaluate(() => { try { openMerchant('Billa'); } catch (e) {} }); await p.waitForTimeout(300); await pass(p, `${variant}/${W}px merchant popup`);
+              await p.evaluate(() => { document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open')); });
+              // isolated charts
+              await p.evaluate(() => { let h = document.getElementById('audit-host'); if (!h) { h = document.createElement('div'); h.id = 'audit-host'; h.style.cssText = 'position:relative;width:100%;max-width:900px;padding:4px'; document.body.appendChild(h); } const hist = Array.from({ length: 8 }, (_, i) => ({ date: '2026-0' + (i + 1) + '-15', rate: 0.2 + i * 0.01 })); const cost = Array.from({ length: 6 }, (_, i) => ({ label: '2026-0' + (i + 1), v: 100 + i * 30 })); h.innerHTML = energyRateChartSvg(hist) + _enTrendSvg(cost, 'v', 'Cost per month', x => '€' + x) + sparklineSVG([1, 3, 2, 5, 4, 6], 80, 22, '#2a6ccb'); const loan = { balance: 100000, rate: 3.6, months: 120, payment: null, fee: 0, startISO: '2027-01-15' }, C = sondertilgungCompare(loan, { lump: { amount: 20000, from: '2027-01', every: 0 } }); h.innerHTML += sondertilgungChartHtml(C.base, C.alt, loan.startISO); const plan = { km: 50, round: false, perMonth: 10, opts: [{ kind: 'trip', name: 'Ticket', price: 12 }, { kind: 'pass', name: 'Month', period: 'month', price: 120 }, { kind: 'km', name: 'Car', perKm: 0.3 }] }; h.innerHTML += tripChartHtml(plan, tripCosts(plan)); });
+              await pass(p, `${variant}/${W}px isolated charts`);
+              await p.evaluate(() => { const h = document.getElementById('audit-host'); if (h) h.remove(); });
+            }
+            await ctx.close();
+          }
+          console.log(`charts audited: ${charts.size}  (${[...charts].sort().join(', ')})`);
+          console.log(`unique problems: ${sig.size}`);
+          [...sig.entries()].sort().forEach(([k, v]) => console.log('FAIL: ' + k + '   ← first seen: ' + v));
+          await b.close();
+          if (charts.size < 15) { console.log('FAIL: only ' + charts.size + ' charts were found, the audit is not seeing the app'); process.exit(1); }
+          process.exit(sig.size ? 1 : 0);
+          CHARTS_EOF
+
           python3 -m http.server 8080 --bind 127.0.0.1 > server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
@@ -505,6 +578,7 @@ jobs:
           rc=0
           node "$RUNNER_TEMP/smoke.mjs" || rc=1
           node "$RUNNER_TEMP/e2e.mjs" || rc=1
+          node "$RUNNER_TEMP/charts.mjs" || rc=1
           exit $rc
 
       - name: Upload failure evidence
