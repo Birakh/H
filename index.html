@@ -6602,8 +6602,8 @@ function renderChart() {
   const cInc  = dark ? '#5ab33f' : '#3d8f25';
   const cExp  = dark ? '#e05454' : '#b83535';
   const cGrid = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.06)';
-  const cTxt  = dark ? '#5a5950' : '#a5a49c';
-  const cLeg  = dark ? '#8a8980' : '#6a6960';
+  const cTxt  = dark ? '#9a998f' : '#6b6a61';     // chart labels: 4.5:1 on the card (the old greys were about 2.3:1)
+  const cLeg  = dark ? '#a8a79d' : '#4d4c44';
 
   const bw = IW/12, bPad = bw*0.08;
   const bH = v => Math.max(0, Math.round(v/maxVal*GH));
@@ -11257,7 +11257,7 @@ function wcDrawChart(monthly, rMo, n, fvTotal) {
   const cInv  = dark ? '#5b9de8' : '#2a6ccb';
   const cGrow = dark ? '#5ab33f' : '#3d8f25';
   const cGrid = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.06)';
-  const cTxt  = dark ? '#5a5950' : '#a5a49c';
+  const cTxt  = dark ? '#9a998f' : '#6b6a61';     // chart labels: 4.5:1 on the card
 
   const pts_inv = [], pts_fv = [];
   const steps = Math.min(n, 120); // draw at most 120 points
@@ -14471,7 +14471,7 @@ function renderSavingsRateTrend() {
         <line x1="${padL}" y1="${targetY.toFixed(1)}" x2="${W-padR}" y2="${targetY.toFixed(1)}"
           stroke="var(--Gm)" stroke-width="1" stroke-dasharray="4,3" opacity=".5"/>
         <text x="${padL-3}" y="${targetY.toFixed(1)}" text-anchor="end" font-size="8.5" fill="var(--Gm)" dominant-baseline="middle">${targetPct}%</text>
-        ${[0,25,50,75,100].map(v=>`<text x="${padL-3}" y="${yScale(v).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--chart-txt)" dominant-baseline="middle">${v}%</text>`).join('')}
+        ${[0,25,50,75,100].filter(v => Math.abs(yScale(v) - targetY) > 9).map(v=>`<text x="${padL-3}" y="${yScale(v).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--chart-txt)" dominant-baseline="middle">${v}%</text>`).join('')}
         ${bars}
         ${xLabels}
         <rect id="sr-tipbg" x="0" y="0" width="0" height="16" rx="3" fill="var(--s1)" stroke="var(--bdr)" stroke-width=".5" style="display:none"/>
@@ -16965,7 +16965,7 @@ function renderFuelHistory(records) {
     return;
   }
 
-  const W=600, H=130, padL=48, padR=16, padT=14, padB=24;
+  const W=600, H=142, padL=48, padR=16, padT=26, padB=24;     // room above for the latest value
   const cW=W-padL-padR, cH=H-padT-padB;
   const vals    = pts.map(p => _fuelHistoryMode==='km' ? p.km : _fuelHistoryMode==='cost' ? p.cost : p.eff);
   const minV    = Math.min(...vals)*0.95, maxV = Math.max(...vals)*1.05;
@@ -17039,7 +17039,7 @@ function renderFuelHistory(records) {
     <line x1="${padL}" y1="${padT+cH}" x2="${W-padR}" y2="${padT+cH}" stroke="var(--chart-grid)" stroke-width=".5"/>
     ${body}
     ${yTicks}${xLabels}
-    <text x="${xS(pts.length-1).toFixed(1)}" y="${yS(lastV).toFixed(1)-8}" font-size="9" fill="${trendC}" font-weight="600" text-anchor="middle">${trend} ${fmt2(lastV)}</text>
+    <text x="${xS(pts.length-1).toFixed(1)}" y="${yS(lastV).toFixed(1)-8}" font-size="9" fill="${trendC}" font-weight="600" text-anchor="end">${trend} ${fmt2(lastV)}</text>
   </svg>`;
 }
 
@@ -17121,7 +17121,7 @@ function renderFuelHeatmap() {
   const cols = DAYS.length;
   const rows = activeMons.length;
   const W    = LPAD + cols * (CELL + GAP);
-  const H    = TPAD + rows * (CELL + GAP) + 20;
+  const H    = TPAD + rows * (CELL + GAP) + 32;
 
   // Day headers
   const dayHdrs = DAYS.map((d,i) =>
@@ -17152,7 +17152,7 @@ function renderFuelHeatmap() {
 
   // Legend bar
   const LW = Math.min(180, cols*(CELL+GAP));
-  const LX = LPAD, LY = H-14;
+  const LX = LPAD, LY = H-26;
   const legendStops = [0,0.25,0.5,0.75,1].map(t=>{
     const v=gMin+t*range; return `<stop offset="${t*100}%" stop-color="${heatColor(v)}"/>`;
   }).join('');
@@ -18634,7 +18634,7 @@ function renderOilChart() {
   const brent = _oilCache.brent;
   if (!wti && !brent) { wrap.innerHTML='<span style="font-size:13px;color:var(--ink3)">No data — click ↻ Refresh</span>'; return; }
 
-  const W=600, H=140, padL=52, padR=16, padT=16, padB=28;
+  const W=600, H=152, padL=52, padR=16, padT=28, padB=28;     // room above the plot for the legend and the end-of-line price
   const cW=W-padL-padR, cH=H-padT-padB;
 
   // Collect series to draw
@@ -18697,18 +18697,17 @@ function renderOilChart() {
     `<text x="${padL-4}" y="${yS(v).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--chart-txt)" dominant-baseline="middle">$${v.toFixed(1)}</text>`
   ).join('');
 
-  // X axis labels (5 evenly spaced)
+  // X axis labels: about 5 evenly spaced, the last point always labelled. A label that is closer than minGap to the one on its right is dropped, so the
+  // last label never runs into a regular one (11:00 beside 11:03), and the last label is right-aligned so it stays inside the chart.
   const primary2 = series[0];
   let xLabels = '';
   if (primary2?.pts.length) {
-    const step2 = Math.max(1, Math.floor(primary2.pts.length/5));
-    xLabels = primary2.pts.filter((_,i)=>i%step2===0||i===primary2.pts.length-1).map(p=>{
-      const d = new Date(p.t);
-      const lbl = (_oilRange==='1d' && !_oilCache[primary.key]?.daily)
-        ? d.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})
-        : d.toLocaleDateString('de-AT',{day:'numeric',month:'short'});
-      return `<text x="${xS(p.t).toFixed(1)}" y="${H-6}" text-anchor="middle" font-size="8" fill="var(--chart-txt)">${lbl}</text>`;
-    }).join('');
+    const n2 = primary2.pts.length, step2 = Math.max(1, Math.floor(n2/5));
+    const isTime = _oilRange==='1d' && !_oilCache[primary.key]?.daily, minGap = isTime ? 44 : 60;
+    const lblOf = t => { const d = new Date(t); return isTime ? d.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'}) : d.toLocaleDateString('de-AT',{day:'numeric',month:'short'}); };
+    const cand = primary2.pts.filter((_,i)=>i%step2===0||i===n2-1), kept = []; let rightX = Infinity;
+    for (let k = cand.length - 1; k >= 0; k--) { const x = xS(cand[k].t); if (k === cand.length - 1 || rightX - x >= minGap) { kept.unshift(cand[k]); rightX = x; } }
+    xLabels = kept.map((p, idx) => `<text x="${xS(p.t).toFixed(1)}" y="${H-6}" text-anchor="${idx === kept.length - 1 ? 'end' : 'middle'}" font-size="8" fill="var(--chart-txt)">${lblOf(p.t)}</text>`).join('');
   }
 
   // Legend
@@ -18716,7 +18715,7 @@ function renderOilChart() {
     `<circle cx="0" cy="0" r="4" fill="${s.color}"/><text x="8" y="4" font-size="9" fill="${s.color}" font-weight="600">${s.label}</text>`
   );
   const legendG = series.map((s,i)=>
-    `<g transform="translate(${padL + i*60},${padT-3})">${legend[i]}</g>`
+    `<g transform="translate(${padL + i*60},9)">${legend[i]}</g>`
   ).join('');
 
   // Grid
@@ -19473,7 +19472,7 @@ function renderNetWorthTimeline() {
     return { m, v: +(acctTotal + (isLast ? nonAccountOffset : 0)).toFixed(2) };
   });
 
-  const W = 600, H = 130, padL = 58, padR = 16, padT = 12, padB = 24;
+  const W = 600, H = 142, padL = 58, padR = 16, padT = 24, padB = 24;     // room above for the latest value
   const cW = W - padL - padR, cH = H - padT - padB;
   const vals = points.map(p => p.v);
   const minV = Math.min(...vals), maxV = Math.max(...vals, minV + 1);
@@ -19921,7 +19920,7 @@ function renderEuriborSparkline(term) {
 
   if (lbl) lbl.textContent = `· ${term} · last ${pts.length} months`;
 
-  const W = 600, H = 72, padL = 40, padR = 12, padT = 8, padB = 20;
+  const W = 600, H = 88, padL = 40, padR = 12, padT = 24, padB = 20;     // room above for the latest value
   const cW = W - padL - padR, cH = H - padT - padB;
   const vals = pts.map(p => p.value);
   const minV = Math.min(...vals), maxV = Math.max(...vals);
@@ -19936,7 +19935,7 @@ function renderEuriborSparkline(term) {
     ` L${xS(pts.length-1).toFixed(1)},${(padT+cH).toFixed(1)} Z`;
 
   // Y ticks (min, max)
-  const yTicks = [minV, maxV].map(v =>
+  const yTicks = (maxV - minV < 0.005 ? [maxV] : [minV, maxV]).map(v =>     // a flat series has one tick, not two on top of each other
     `<text x="${padL-4}" y="${yS(v).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--chart-txt)" dominant-baseline="middle">${v.toFixed(2)}%</text>`
   ).join('');
   // X labels — first and last
@@ -20676,7 +20675,7 @@ function renderFuelChart(records) {
 
   el('fuel-trend-lbl').textContent = `· last ${sorted.length} fills`;
 
-  const W = 600, H = 110, padL = 48, padR = 12, padT = 10, padB = 22;
+  const W = 600, H = 122, padL = 48, padR = 12, padT = 22, padB = 22;     // room above for the latest price
   const cW = W - padL - padR, cH = H - padT - padB;
   const ppls = sorted.map(f => f.ppl);
   const minP = Math.min(...ppls) * 0.98, maxP = Math.max(...ppls) * 1.02;
