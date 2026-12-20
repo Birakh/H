@@ -3,7 +3,8 @@ name: Smoke test
 # Loads index.html in headless Chromium and fails on ANY console error, page error, CSP violation, failed first-party request,
 # failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
 # unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review),
-# plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes),
+# plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes: a slow ECB, an empty newest value,
+# a rate decided for a later date, a weekend without oil trades, relays that are down),
 # plus the phone layout (what you see first, folded Add entry, grouped Settings) and text contrast,
 # plus every chart in the app (cut-off labels, labels on top of each other, marks outside the chart) in many data shapes.
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
@@ -413,20 +414,22 @@ jobs:
           });
 
           // ═════════ outside services (ECB, exchange rates, oil relays): mocked, including their failure modes ═════════
-          const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true };
+          const dayISO = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+          const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true, ecbDelayMs: 0 };
           const sdmx = (periods, vals) => ({ header: {}, dataSets: [{ series: { '0:0:0:0:0:0:0': { observations: Object.fromEntries(vals.map((v, i) => [String(i), [v, 0]])) } } }], structure: { dimensions: { observation: [{ id: 'TIME_PERIOD', values: periods.map(id => ({ id })) }] } } });
           async function mockNet(ctx) {
             const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
             const send = (route, status, body, type = 'application/json') => route.fulfill({ status, headers: { ...cors, 'content-type': type }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-            await ctx.route('https://data-api.ecb.europa.eu/**', route => {
+            await ctx.route('https://data-api.ecb.europa.eu/**', async route => {
+              if (mock.ecbDelayMs) await new Promise(r => setTimeout(r, mock.ecbDelayMs));       // a slow ECB (8–10 s on a real connection)
               const u = route.request().url(), sp = (u.match(/startPeriod=([\d-]+)/) || [])[1];
               if (sp && sp > mock.ecbLastPublished) return send(route, 404, 'No results found');                 // what the ECB answers to a window that starts after its newest data
               if (/EURIBOR\w+_\.HSTA/.test(u)) {
                 const per = ['2026-08', '2026-09', '2026-10'], vals = [2.31, 2.25, mock.euriborNewestEmpty ? null : 2.2];
                 return send(route, 200, sdmx(per, vals));
               }
-              if (/D\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx(['2026-12-07'], [2.5]));
-              if (/B\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx(['2026-09-16'], [2.5]));
+              if (/D\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx([dayISO(-2), dayISO(-1), dayISO(0)], [2.5, 2.5, 2.5]));
+              if (/B\.U2\.EUR\.4F\.KR\.DFR\.LEV/.test(u)) return send(route, 200, sdmx([dayISO(-90), dayISO(4)], [2.5, 2.75]));     // the ECB's change dates: the newest is a decided change in the FUTURE
               if (/EXR\/D\.USD\./.test(u)) return send(route, 200, sdmx(['2026-12-12'], [1.085]));
               if (/EXR\/D\.ILS\./.test(u)) return send(route, 200, sdmx(['2026-12-12'], [3.95]));
               return send(route, 404, 'unknown series');
@@ -447,9 +450,13 @@ jobs:
             const r = await N.page.evaluate(() => ecbSdwFetch(RM_SERIES['3M']));
             if (r.value !== 2.25 || r.period !== '2026-09') throw new Error('got ' + JSON.stringify(r));
           });
-          await step('ECB deposit rate: the newest of the two series wins (2026-12-07)', async () => {
-            const r = await N.page.evaluate(async () => ({ v: await ecbDfrFetch(), asOf: _rmEcbAsOf }));
-            if (r.v !== 2.5 || r.asOf !== '2026-12-07') throw new Error('got ' + JSON.stringify(r));
+          await step('ECB deposit rate: the rate IN FORCE today (2.5 %) is current, the decided 2.75 % is reported as the next change', async () => {
+            const r = await N.page.evaluate(async () => ({ v: await ecbDfrFetch(), asOf: _rmEcbAsOf, next: _rmEcbNext }));
+            if (r.v !== 2.5 || r.asOf !== dayISO(0) || !r.next || r.next.value !== 2.75 || r.next.period !== dayISO(4)) throw new Error('got ' + JSON.stringify(r) + ' expected 2.5 as of ' + dayISO(0) + ', next 2.75 from ' + dayISO(4));
+          });
+          await step('ECB that needs 12 s to answer (a real connection: 8–10 s) still works', async () => {
+            mock.ecbDelayMs = 12000;
+            try { const r = await N.page.evaluate(() => ecbSdwFetch(RM_SERIES['3M'])); if (r.value !== 2.25) throw new Error('got ' + JSON.stringify(r)); } finally { mock.ecbDelayMs = 0; }
           });
           await step('Euribor history: an empty observation is not drawn as 0 %', async () => {
             const pts = await N.page.evaluate(async () => { delete _rmHistory['12M']; el('rm-term').value = '12M'; await fetchEuriborHistory(); return _rmHistory['12M'] || null; });
@@ -479,9 +486,11 @@ jobs:
             await N.page.click('[data-action="conn-run"]');
             await N.page.waitForFunction(() => /answered/.test((document.getElementById('conn-out') || {}).textContent || ''), null, { timeout: 20000 });
             const txt = await N.page.textContent('#conn-out');
-            for (const want of ['GitHub API reachable', 'Deposit rate (daily series)', 'Euribor 3-month', 'Reference rate USD', 'open.er-api.com', 'Relay codetabs', 'Relay allorigins']) if (!txt.includes(want)) throw new Error('missing in the check: ' + want);
+            for (const want of ['GitHub API reachable', 'Deposit rate (daily series)', 'Deposit rate (changes series)', 'Euribor 3-month', 'ECB reference rates', 'open.er-api.com', 'Relay codetabs', 'Relay allorigins']) if (!txt.includes(want)) throw new Error('missing in the check: ' + want);
             if (!/Relay codetabs[^]*HTTP 500/.test(txt)) throw new Error('the failing relay does not show its reason: ' + txt.slice(0, 400));
-            if (!/2\.25/.test(txt) || !/2\.5% \(2026-12-07\)/.test(txt)) throw new Error('ECB values missing: ' + txt.slice(0, 400));
+            if (!/2\.25/.test(txt) || !txt.includes('2.5% (' + dayISO(0) + ')')) throw new Error('ECB values missing: ' + txt.slice(0, 500));
+            if (!txt.includes('decided, not in force yet: 2.75% from ' + dayISO(4))) throw new Error('the check does not flag the future-dated change: ' + txt.slice(0, 600));
+            if (!/Relay codetabs[^]*HTTP 500/.test(txt)) throw new Error('the failing relay does not show its reason');
             const rep = await N.page.evaluate(() => connReportText(_connLast.res, _connLast.when));
             if (!/^Vault Finance connection check/.test(rep) || !/FAIL Oil · Relay codetabs/.test(rep)) throw new Error('report: ' + rep.slice(0, 200));
           });
