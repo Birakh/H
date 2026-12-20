@@ -15388,7 +15388,8 @@ const ECB_BASE = 'https://data-api.ecb.europa.eu/service/data';
 // The daily series is the one the ECB's Data Portal keeps current; the business-week series above stays as a second opinion (the newer observation wins).
 const ECB_DFR_SERIES_DAILY = 'FM/D.U2.EUR.4F.KR.DFR.LEV';
 let   _rmEcbAsOf = null;   // date of the observation behind the deposit rate shown
-async function _ecbFetch(url, ms = 10000) {
+let   _rmEcbNext = null;   // a change that is decided but not yet in force: { value, period }
+async function _ecbFetch(url, ms = 25000) {     // the ECB Data Portal answers in 8–10 s on some connections: a 10 s limit lost the rate now and then
   for (let attempt = 0; ; attempt++) {
     const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), ms);
     try {
@@ -15403,20 +15404,23 @@ async function _ecbFetch(url, ms = 10000) {
     } finally { clearTimeout(tid); }
   }
 }
-// The newest observation of an SDMX-JSON answer that holds a NUMBER (1.0, or 2.0 wrapped in data{}): { value, period }.
-// The newest period can exist but still be empty (not published yet): that is skipped, not treated as a failure. The period label comes from the
+// Every observation of an SDMX-JSON answer (1.0, or 2.0 wrapped in data{}) that holds a NUMBER, newest first: [{ value, period }].
+// An observation can exist but still be empty (not published yet): it is skipped, not treated as a failure. The period label comes from the
 // observation's own index into the time dimension.
-function _ecbLatest(j) {
+function _ecbObservations(j) {
   const root = j?.data ?? j, seriesMap = root?.dataSets?.[0]?.series;
   if (!seriesMap) throw new Error('SDMX: no dataSets.series');
   const obs = Object.values(seriesMap)[0]?.observations;
   const keys = obs ? Object.keys(obs).sort((a, b) => +b - +a) : [];
   if (!keys.length) throw new Error('SDMX: empty observations');
-  const key = keys.find(k => { const v = obs[k]?.[0]; return v != null && v !== '' && Number.isFinite(+v); });
-  if (key === undefined) throw new Error('SDMX: no observation holds a value');
   const periods = (root?.structure ?? j?.structure)?.dimensions?.observation?.[0]?.values ?? [];
-  return { value: +obs[key][0], period: periods[+key]?.id ?? (periods.length ? periods[periods.length - 1]?.id : null) };
+  const out = keys.filter(k => { const v = obs[k]?.[0]; return v != null && v !== '' && Number.isFinite(+v); })
+    .map(k => ({ value: +obs[k][0], period: periods[+k]?.id ?? (periods.length ? periods[periods.length - 1]?.id : null) }));
+  if (!out.length) throw new Error('SDMX: no observation holds a value');
+  return out;
 }
+// The newest observation that holds a number: { value, period }.
+function _ecbLatest(j) { return _ecbObservations(j)[0]; }
 
 const _rmCache   = {};   // { '3M': { rate, source, ts } }
 let   _rmEcbRate = null;
@@ -15427,14 +15431,23 @@ let   _rmEcbRate = null;
 // We explicitly request 1.0 via Accept, but parse both in case the server ignores it.
 // Simple fetch for the ECB Deposit Facility Rate — uses lastNObservations=1
 // (business-day series doesn't work well with startPeriod filtering)
-async function ecbDfrFetch() {
-  const one = async series => _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=1&format=jsondata`)).json());
+// The deposit rate IN FORCE today, and a change that is already decided but not yet in force. The business-week series is the ECB's list of change dates:
+// its newest observation can lie in the FUTURE (a rate decided at the last meeting that starts on a later Wednesday). Only observations dated today or earlier
+// count as the current rate; the nearest later one with a different value is reported as the next change. Pure.
+function _dfrPick(obsLists, today) {
+  const all = obsLists.flat(), cur = all.filter(o => String(o.period || '') <= today).sort((a, b) => String(b.period).localeCompare(String(a.period)));
+  const fut = all.filter(o => String(o.period || '') > today).sort((a, b) => String(a.period).localeCompare(String(b.period)));
+  return { current: cur[0] || null, next: fut.find(o => !cur[0] || o.value !== cur[0].value) || null };
+}
+async function ecbDfrFetch(today = ymd()) {
+  const one = async series => _ecbObservations(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=3&format=jsondata`)).json());
   const res = await Promise.allSettled([one(ECB_DFR_SERIES_DAILY), one(ECB_DFR_SERIES)]);
   const ok = res.filter(x => x.status === 'fulfilled').map(x => x.value);
   if (!ok.length) throw res[0].reason;
-  ok.sort((x, y) => String(y.period || '').localeCompare(String(x.period || '')));   // the series with the newest observation wins
-  _rmEcbAsOf = ok[0].period || null;
-  return ok[0].value;
+  const { current, next } = _dfrPick(ok, today);
+  if (!current) throw new Error('the ECB gave no deposit rate dated today or earlier');
+  _rmEcbAsOf = current.period || null; _rmEcbNext = next;
+  return current.value;
 }
 
 async function ecbSdwFetch(series) {
@@ -15492,8 +15505,8 @@ function rmRenderEcb() {
 
   // ECB deposit facility rate display
   if (rateEl) {
-    rateEl.textContent = _rmEcbRate != null ? `${_rmEcbRate.toFixed(2)}%` : '—';
-    rateEl.title = _rmEcbRate != null && _rmEcbAsOf ? `ECB deposit facility rate, latest observation ${_rmEcbAsOf}` : '';
+    rateEl.innerHTML = _rmEcbRate != null ? `${_rmEcbRate.toFixed(2)}%` + (_rmEcbNext ? ` <span style="font-size:11px;font-weight:400;color:var(--ink3)">→ ${_rmEcbNext.value.toFixed(2)}% from ${esc(_rmEcbNext.period)}</span>` : '') : '—';
+    rateEl.title = _rmEcbRate != null && _rmEcbAsOf ? `ECB deposit facility rate in force, latest observation ${_rmEcbAsOf}` + (_rmEcbNext ? `. Decided, not yet in force: ${_rmEcbNext.value.toFixed(2)}% from ${_rmEcbNext.period}` : '') : '';
     rateEl.className   = 'stat-val' + (_rmEcbRate != null ? ' cb' : '');
   }
 }
@@ -15509,7 +15522,7 @@ async function rmFetch(force = false) {
     rmRenderEcb(); // countdown never needs a fetch
 
     // Force-refresh: clear all caches so fresh data is fetched
-    if (force) { Object.keys(_rmCache).forEach(k => delete _rmCache[k]); _rmEcbRate = null; _rmEcbAsOf = null; }
+    if (force) { Object.keys(_rmCache).forEach(k => delete _rmCache[k]); _rmEcbRate = null; _rmEcbAsOf = null; _rmEcbNext = null; }
 
     // Cache hit — valid for 1 hour
     const cached = _rmCache[term];
@@ -18536,14 +18549,16 @@ function connChecks() {
   const yahoo = host => `https://${host}.finance.yahoo.com/v8/finance/chart/BZ=F?interval=1d&range=5d&includePrePost=false`;
   const when = ms => new Date(ms).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const price = d => `Brent $${d.current.toFixed(2)}${d.lastTrade ? ', last trade ' + when(d.lastTrade) : ''}`;
-  const ecb = async series => { const v = _ecbLatest(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=3&format=jsondata`)).json()); return `${v.value}% (${v.period || '?'})`; };
+  // What a series says today: the observation dated today or earlier is the value in force; a later one is a change that is decided but not yet in force.
+  const ecb = async series => {
+    const o = _ecbObservations(await (await _ecbFetch(`${ECB_BASE}/${series}?lastNObservations=3&format=jsondata`)).json()), today = ymd(), cur = o.find(x => String(x.period) <= today) || o[o.length - 1], fut = o.filter(x => String(x.period) > today).pop();
+    return `${+cur.value.toFixed(4)}% (${cur.period || '?'})` + (fut ? ` · decided, not in force yet: ${fut.value}% from ${fut.period}` : '');
+  };
   const list = [
     { group: 'GitHub', name: 'GitHub API reachable', run: async () => { const r = await _connFetch('https://api.github.com/zen'); if (r.status >= 500) throw new Error(`HTTP ${r.status}`); return r.status === 200 ? 'reachable' : `reachable (HTTP ${r.status}, a rate limit is possible without a token)`; } },
     { group: 'ECB', name: 'Deposit rate (daily series)', run: () => ecb(ECB_DFR_SERIES_DAILY) },
     { group: 'ECB', name: 'Deposit rate (changes series)', run: () => ecb(ECB_DFR_SERIES) },
-    { group: 'ECB', name: 'Euribor 3-month (monthly average)', run: async () => { const v = await ecbSdwFetch(RM_SERIES['3M']); return `${v.value}% (${v.period || '?'})`; } },
-    { group: 'ECB', name: 'Reference rate USD', run: () => ecb('EXR/D.USD.EUR.SP00.A') },
-    { group: 'ECB', name: 'Reference rate ILS', run: () => ecb('EXR/D.ILS.EUR.SP00.A') },
+    { group: 'ECB', name: 'Euribor 3-month (monthly average)', run: async () => { const v = await ecbSdwFetch(RM_SERIES['3M']); return `${+v.value.toFixed(4)}% (${v.period || '?'})`; } },
     ..._fxApis.map(a => ({ group: 'Exchange rates', name: a.label, run: async () => { const r = await a.run(); const f = c => r[c] > 0 ? `1 EUR = ${(1 / r[c]).toFixed(4)} ${c}` : `${c} missing`; return `${f('USD')}, ${f('ILS')}`; } })),
     { group: 'Oil', name: 'Relay allorigins (JSON) → Yahoo', run: async () => price(await _oilViaWrapper(yahoo('query1'))) },
     { group: 'Oil', name: 'Relay allorigins (raw) → Yahoo', run: async () => price(await _oilViaRaw(yahoo('query2'))) },
@@ -18560,15 +18575,20 @@ function connResultHtml(res) {
     return head + `<tr><td style="text-align:left;white-space:nowrap">${r.ok ? '<span style="color:var(--Gm)">✓</span>' : '<span style="color:var(--Rm)">✗</span>'} ${esc(r.name)}</td><td style="text-align:left;color:${r.ok ? 'var(--ink2)' : 'var(--Rm)'};font-size:12px">${esc(r.note)}</td><td style="color:var(--ink3);font-size:11px;white-space:nowrap">${r.ms} ms</td></tr>`;
   }).join('') + `</tbody></table><div style="font-size:11px;color:var(--ink3);margin-top:6px">${res.filter(r => r.ok).length} of ${res.length} answered. A ✗ shows the service's own reason; copy the report to share it.</div>`;
 }
+// Safari and Chrome say only "Load failed" / "Failed to fetch" when a request cannot complete: say what that usually means.
+function _connHint(msg) { return /^(Load failed|Failed to fetch|NetworkError)/i.test(msg) ? msg + ' (the browser could not complete the request: the service is down or refusing, or a content blocker / private mode stopped it)' : msg; }
 async function runConnectionCheck() {
   const out = el('conn-out'); if (!out) return;
-  out.innerHTML = '<div style="font-size:12px;color:var(--ink3)">Checking every service…</div>';
-  const eia = ((DATA && DATA.settings && DATA.settings.eiaKey) || '').trim();
-  const res = await Promise.all(connChecks().map(async c => {
+  out.innerHTML = '<div style="font-size:12px;color:var(--ink3)">Checking every service… the ECB ones run one after another and can take up to a minute.</div>';
+  const eia = ((DATA && DATA.settings && DATA.settings.eiaKey) || '').trim(), checks = connChecks(), res = new Array(checks.length);
+  const runOne = async (c, i) => {
     const t0 = performance.now();
-    try { const note = await c.run(); return { group: c.group, name: c.name, ok: true, note, ms: Math.round(performance.now() - t0) }; }
-    catch (e) { return { group: c.group, name: c.name, ok: false, note: _oilScrub((e && e.message) || String(e), eia) + (e && e.kind ? ` [${e.kind}]` : ''), ms: Math.round(performance.now() - t0) }; }
-  }));
+    try { let note = await c.run(); const ms = Math.round(performance.now() - t0); if (ms > 5000) note += ` — slow (${(ms / 1000).toFixed(1)} s)`; res[i] = { group: c.group, name: c.name, ok: true, note, ms }; }
+    catch (e) { res[i] = { group: c.group, name: c.name, ok: false, note: _connHint(_oilScrub((e && e.message) || String(e), eia)) + (e && e.kind ? ` [${e.kind}]` : ''), ms: Math.round(performance.now() - t0) }; }
+  };
+  // The ECB Data Portal can be slow, and several requests at once make that worse: its checks run one after another, the others at the same time.
+  const ecbIdx = checks.map((c, i) => c.group === 'ECB' ? i : -1).filter(i => i >= 0);
+  await Promise.all([(async () => { for (const i of ecbIdx) await runOne(checks[i], i); })(), ...checks.map((c, i) => c.group === 'ECB' ? null : runOne(c, i)).filter(Boolean)]);
   _connLast = { res, when: new Date().toISOString().slice(0, 16).replace('T', ' ') };
   out.innerHTML = connResultHtml(res);
 }
@@ -24373,6 +24393,18 @@ function runSmokeTest() {
       const names = connChecks().map(c => c.group + ':' + c.name).join('|');
       expectTrue(/GitHub/.test(names) && /ECB:Deposit rate \(daily/.test(names) && /Euribor/.test(names) && /Exchange rates/.test(names) && /Oil:Relay/.test(names), 'every group is checked');
       expectTrue(!connResultHtml([{ ok: false, group: 'X', name: '<b>n</b>', ms: 1, note: '<i>why</i>' }]).includes('<b>n</b>'), 'text is escaped');
+    });
+    test('ECB deposit rate: the rate IN FORCE today wins; a decided change dated later is reported as next, never shown as current', () => {
+      const daily = [{ value: 2.5, period: '2026-12-19' }, { value: 2.5, period: '2026-12-18' }], changes = [{ value: 2.75, period: '2026-12-23' }, { value: 2.5, period: '2026-09-16' }];
+      const a = _dfrPick([daily, changes], '2026-12-19');
+      expect(a.current.value + '|' + a.current.period, '2.5|2026-12-19', 'today the rate is still 2.5 %'); expect(a.next.value + '|' + a.next.period, '2.75|2026-12-23', 'the decided change is reported as next');
+      const b = _dfrPick([daily, changes], '2026-12-23'); expect(b.current.value, 2.75, 'on the day it takes effect it is the current rate (the changes series is ahead of the daily one)'); expect(b.next, null, 'and nothing is next');
+      expect(_dfrPick([[{ value: 2.5, period: '2026-12-01' }, { value: 2.5, period: '2026-12-30' }]], '2026-12-19').next, null, 'a later observation with the same value is not a change');
+      expect(_dfrPick([[{ value: 2.5, period: '2027-01-01' }]], '2026-12-19').current, null, 'nothing dated today or earlier: no current rate');
+      const j = { dataSets: [{ series: { '0:0:0': { observations: { 0: [2.5], 1: [null], 2: [2.75] } } } }], structure: { dimensions: { observation: [{ values: [{ id: '2026-09-16' }, { id: '2026-10-01' }, { id: '2026-12-23' }] }] } } };
+      expect(_ecbObservations(j).map(o => o.period + ':' + o.value).join(), '2026-12-23:2.75,2026-09-16:2.5', 'observations newest first, empty ones skipped');
+      expect(_ecbLatest(j).value, 2.75, '_ecbLatest is the first of them');
+      expectTrue(/content blocker/.test(_connHint('Load failed')) && _connHint('HTTP 500') === 'HTTP 500', 'the vague browser error is explained, real ones are left alone');
     });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
