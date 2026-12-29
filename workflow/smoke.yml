@@ -4,7 +4,7 @@ name: Smoke test
 # failed self-test, failed encrypt/decrypt round trip, or failed real-click end-to-end run (two devices syncing through a fake GitHub:
 # unlock, add entries, mark one-off, delete, push with the review, merge a stale device, phone layout, keyboard, year review),
 # plus how the app copes with the ECB, exchange-rate and oil services (mocked, including their failure modes: a slow ECB, an empty newest value,
-# a rate decided for a later date, a weekend without oil trades, relays that are down),
+# a rate decided for a later date, a weekend without oil trades, Yahoo having no data for the narrow window, relays that are down),
 # plus the phone layout (what you see first, folded Add entry, grouped Settings) and text contrast,
 # plus every chart in the app (cut-off labels, labels on top of each other, marks outside the chart) in many data shapes.
 # It also fails if sw.js is not stamped for the current index.html (fix with: node release.js --stamp).
@@ -207,12 +207,17 @@ jobs:
             await page.waitForFunction(d => DATA.entries.some(e => e.desc === d), desc, { timeout: 5000 });
           }
           async function push(page) {
+            const before = store.puts;
             await page.click('header [data-action="sh-gh-push"]');
             await page.waitForSelector('#push-review-overlay.open', { timeout: 15000 });
             const review = (await page.textContent('#push-review-body')) || '';
             await page.click('[data-action="push-review-ok"]');
-            await page.waitForFunction(() => /Pushed|Conflict|merg/i.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 20000 });
-            await page.waitForTimeout(1500);        // a merge-and-push finishes a moment after its toast
+            // Wait for the write itself, not for a toast: a push that hits a conflict merges and writes again, which takes a few seconds (each seal derives a key).
+            const t0 = Date.now();
+            while (store.puts === before && Date.now() - t0 < 40000) await page.waitForTimeout(200);
+            if (store.puts === before) throw new Error('the push never reached the fake GitHub');
+            await page.waitForFunction(() => typeof _isSyncing === 'undefined' || !_isSyncing, null, { timeout: 20000 });
+            await page.waitForTimeout(300);
             return review;
           }
           const remote = async page => page.evaluate(async pass => { const { data } = await CX.open(atob(window.__remote), pass); return data; }, PASS);
@@ -415,7 +420,7 @@ jobs:
 
           // ═════════ outside services (ECB, exchange rates, oil relays): mocked, including their failure modes ═════════
           const dayISO = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
-          const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true, ecbDelayMs: 0 };
+          const mock = { ecbLastPublished: '2026-10', fxJsdelivr: 200, fxErApi: 200, codetabs: 500, weekend: true, euriborNewestEmpty: true, ecbDelayMs: 0, oilNoDataNarrow: false };
           const sdmx = (periods, vals) => ({ header: {}, dataSets: [{ series: { '0:0:0:0:0:0:0': { observations: Object.fromEntries(vals.map((v, i) => [String(i), [v, 0]])) } } }], structure: { dimensions: { observation: [{ id: 'TIME_PERIOD', values: periods.map(id => ({ id })) }] } } });
           async function mockNet(ctx) {
             const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
@@ -436,12 +441,18 @@ jobs:
             });
             await ctx.route('https://cdn.jsdelivr.net/npm/@fawazahmed0/**', route => mock.fxJsdelivr === 200 ? send(route, 200, { date: '2026-12-13', eur: { usd: 1.1, ils: 4 } }) : send(route, mock.fxJsdelivr, 'down'));
             await ctx.route('https://open.er-api.com/**', route => mock.fxErApi === 200 ? send(route, 200, { result: 'success', rates: { USD: 1.09, ILS: 3.9 } }) : send(route, mock.fxErApi, 'down'));
-            const chart = () => mock.weekend
-              ? { chart: { result: [{ meta: { regularMarketPrice: 74.2, regularMarketTime: 1765580000, chartPreviousClose: 73.9, currency: 'USD' }, indicators: { quote: [{ close: [] }] } }] } }   // no trades in the window
-              : { chart: { result: [{ meta: { regularMarketPrice: 80.5, regularMarketTime: Math.floor(Date.now() / 1000), chartPreviousClose: 79, currency: 'USD' }, timestamp: [1765000000, 1765003600, 1765007200], indicators: { quote: [{ close: [79.2, 80, null] }] } }] } };
-            await ctx.route('https://api.allorigins.win/get**', route => send(route, 200, { contents: JSON.stringify(chart()), status: { http_code: 200 } }));
-            await ctx.route('https://api.allorigins.win/raw**', route => send(route, 200, chart()));
-            await ctx.route('https://api.codetabs.com/**', route => mock.codetabs === 200 ? send(route, 200, chart()) : send(route, mock.codetabs, 'Too Many Requests'));
+            const wideSeries = (n, step) => { const now = Math.floor(Date.now() / 1000), ts = Array.from({ length: n }, (_, i) => now - (n - 1 - i) * step); return { chart: { result: [{ meta: { regularMarketPrice: 80.5, regularMarketTime: ts[n - 1], chartPreviousClose: 79, currency: 'USD' }, timestamp: ts, indicators: { quote: [{ close: ts.map((_, k) => +(79 + k * 0.003).toFixed(3)) }] } }] } }; };
+            const chart = u => {
+              const range = (decodeURIComponent(u || '').match(/range=(\w+)/) || [])[1];
+              if (mock.oilNoDataNarrow && ['1d', '14d', '1mo'].includes(range)) return { chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } } };   // Yahoo has nothing for the narrow window
+              if (mock.oilNoDataNarrow) return wideSeries(range === '5d' ? 480 : 700, range === '5d' ? 900 : 3600);                                              // ...but a wider one answers
+              return mock.weekend
+                ? { chart: { result: [{ meta: { regularMarketPrice: 74.2, regularMarketTime: 1765580000, chartPreviousClose: 73.9, currency: 'USD' }, indicators: { quote: [{ close: [] }] } }] } }
+                : { chart: { result: [{ meta: { regularMarketPrice: 80.5, regularMarketTime: Math.floor(Date.now() / 1000), chartPreviousClose: 79, currency: 'USD' }, timestamp: [1765000000, 1765003600, 1765007200], indicators: { quote: [{ close: [79.2, 80, null] }] } }] } };
+            };
+            await ctx.route('https://api.allorigins.win/get**', route => send(route, 200, { contents: JSON.stringify(chart(route.request().url())), status: { http_code: 200 } }));
+            await ctx.route('https://api.allorigins.win/raw**', route => send(route, 200, chart(route.request().url())));
+            await ctx.route('https://api.codetabs.com/**', route => mock.codetabs === 200 ? send(route, 200, chart(route.request().url())) : send(route, mock.codetabs, 'Too Many Requests'));
             await ctx.route('https://api.github.com/zen', route => send(route, 200, 'Keep it logically awesome.', 'text/plain'));
           }
           const N = await newDevice('net', { width: 1280, height: 900 }, mockNet);
@@ -473,6 +484,19 @@ jobs:
             const d = await N.page.evaluate(() => _fetchOilSeries('brent', '1d'));
             if (d.current !== 80.5 || d.pts.length !== 2) throw new Error('got ' + JSON.stringify({ c: d.current, n: d.pts.length }));
           });
+          await step('oil when Yahoo has nothing for the narrow 24h window: the wider window answers, trimmed to 24 h (not the old EIA price)', async () => {
+            mock.oilNoDataNarrow = true;
+            try {
+              const d = await N.page.evaluate(() => _fetchOilSeries('brent', '1d'));
+              const span = (d.pts[d.pts.length - 1].t - d.pts[0].t) / 3600000;
+              if (d.pts.length < 90 || d.pts.length > 100 || span > 24.1) throw new Error(`expected about 97 points over 24 h, got ${d.pts.length} points over ${span.toFixed(1)} h`);
+              if (d.current !== 80.5) throw new Error('current price ' + d.current);
+            } finally { mock.oilNoDataNarrow = false; }
+          });
+          await step('oil chart with only single prices (saved or last trade): a note, not two lonely dots', async () => {
+            const r = await N.page.evaluate(() => { const one = t => ({ pts: [{ t, p: 83.33 }], current: 83.33, prev: 84, currency: 'USD', ts: t, source: 'EIA' }); _oilRange = '1d'; _oilCache.brent = one(Date.now() - 2 * 864e5); _oilCache.wti = one(Date.now() - 3 * 864e5); renderOilChart(); const w = document.getElementById('oil-chart'); return { svg: !!w.querySelector('svg'), text: w.textContent }; });
+            if (r.svg || !/No price history to draw/.test(r.text)) throw new Error('got ' + JSON.stringify(r).slice(0, 200));
+          });
           await step('exchange rates: jsDelivr down → open.er-api answers; both down → the ECB reference rates answer', async () => {
             mock.fxJsdelivr = 500;
             let r = await N.page.evaluate(async () => { _fxRates.USD = null; _fxRates.ILS = null; await fetchFxRates(true); return { ..._fxRates }; });
@@ -486,7 +510,7 @@ jobs:
             await N.page.click('[data-action="conn-run"]');
             await N.page.waitForFunction(() => /answered/.test((document.getElementById('conn-out') || {}).textContent || ''), null, { timeout: 20000 });
             const txt = await N.page.textContent('#conn-out');
-            for (const want of ['GitHub API reachable', 'Deposit rate (daily series)', 'Deposit rate (changes series)', 'Euribor 3-month', 'ECB reference rates', 'open.er-api.com', 'Relay codetabs', 'Relay allorigins']) if (!txt.includes(want)) throw new Error('missing in the check: ' + want);
+            for (const want of ['GitHub API reachable', 'Deposit rate (daily series)', 'Deposit rate (changes series)', 'Euribor 3-month', 'ECB reference rates', 'open.er-api.com', 'Relay codetabs', 'Relay allorigins', 'As the app asks (1d)', 'Wider window (5d)']) if (!txt.includes(want)) throw new Error('missing in the check: ' + want);
             if (!/Relay codetabs[^]*HTTP 500/.test(txt)) throw new Error('the failing relay does not show its reason: ' + txt.slice(0, 400));
             if (!/2\.25/.test(txt) || !txt.includes('2.5% (' + dayISO(0) + ')')) throw new Error('ECB values missing: ' + txt.slice(0, 500));
             if (!txt.includes('decided, not in force yet: 2.75% from ' + dayISO(4))) throw new Error('the check does not flag the future-dated change: ' + txt.slice(0, 600));
