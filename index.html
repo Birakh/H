@@ -18384,17 +18384,26 @@ async function _oilViaEia(type, range, key) {
 }
 
 // The chain, in order: the two relay paths, then EIA when a key is set. Each failure is recorded with its kind so the panel can say WHY.
-function _oilSources(type, range) {
-  const symbol = OIL_SYMBOLS[type], interval = OIL_INTERVALS[range] || '1d';
-  const q = host => `https://${host}.finance.yahoo.com/v8/finance/chart/${symbol}?interval=${interval}&range=${range}&includePrePost=false`;
+// What to ask Yahoo for a chart range. `wide` is the fallback window: the same prices over a longer stretch, trimmed afterwards to what the chart shows.
+// (Yahoo sometimes has nothing for the exact narrow request, such as 5-minute bars over a weekend, while a wider one answers.)
+const OIL_WIDE = { '1d': { range: '5d', interval: '15m', keepMs: 24 * MS_PER_HOUR }, '14d': { range: '1mo', interval: '1h', keepMs: 14 * 24 * MS_PER_HOUR }, '1mo': { range: '3mo', interval: '1d', keepMs: 31 * 24 * MS_PER_HOUR } };
+function _oilSources(type, range, wide = false) {
+  const symbol = OIL_SYMBOLS[type], w = wide ? OIL_WIDE[range] : null, interval = w ? w.interval : (OIL_INTERVALS[range] || '1d'), yrange = w ? w.range : range;
+  const q = host => `https://${host}.finance.yahoo.com/v8/finance/chart/${symbol}?interval=${interval}&range=${yrange}&includePrePost=false`;
   const list = [
     { label: 'relay → Yahoo query1',                 parallel: true, run: () => _oilViaWrapper(q('query1')) },
     { label: 'relay (raw) → Yahoo query2',           parallel: true, run: () => _oilViaRaw(q('query2')) },
     { label: 'second relay (codetabs) → Yahoo query1', parallel: true, run: () => _oilViaCodetabs(q('query1')) },
   ];
   const key = ((DATA.settings && DATA.settings.eiaKey) || '').trim();
-  if (key) list.push({ label: 'EIA spot prices (your key)', run: () => _oilViaEia(type, range, key) });
+  if (key && !wide) list.push({ label: 'EIA spot prices (your key)', run: () => _oilViaEia(type, range, key) });
   return list;
+}
+// Keep only the last `keepMs` of a series (a wide answer trimmed to the chart's window); at least the last point stays.
+function _oilTrim(d, keepMs) {
+  const pts = d.pts || []; if (pts.length < 2) return d;
+  const cut = pts[pts.length - 1].t - keepMs, kept = pts.filter(p => p.t >= cut);
+  return { ...d, pts: kept.length ? kept : [pts[pts.length - 1]] };
 }
 async function _oilRunChain(sources, key) {
   const attempts = [], fail = (src, e) => {
@@ -18411,8 +18420,18 @@ async function _oilRunChain(sources, key) {
   }
   const err = new Error('Live oil prices are not available right now.'); err.attempts = attempts; throw err;
 }
+// The order: the relays with the exact request → (only if they ANSWERED but Yahoo had nothing usable) the relays with a wider window, trimmed → EIA with your key.
+// A wider Yahoo window is tried before EIA, because EIA is a daily price that lags by days. If nothing answered at all, a second round would only take longer.
 async function _fetchOilSeries(type, range) {
-  return _oilRunChain(_oilSources(type, range), ((DATA.settings && DATA.settings.eiaKey) || '').trim());
+  const key = ((DATA.settings && DATA.settings.eiaKey) || '').trim(), attempts = [];
+  const note = (e, tag) => (e.attempts || []).forEach(a => attempts.push(tag ? { ...a, label: a.label + tag } : a));
+  try { return await _oilRunChain(_oilSources(type, range).filter(s => s.parallel), key); } catch (e) { note(e); }
+  if (OIL_WIDE[range] && attempts.some(a => ['shape', 'http', 'not-json'].includes(a.kind))) {
+    try { return _oilTrim(await _oilRunChain(_oilSources(type, range, true).filter(s => s.parallel), key), OIL_WIDE[range].keepMs); } catch (e) { note(e, ' — wider window'); }
+  }
+  const slow = _oilSources(type, range).filter(s => !s.parallel);
+  if (slow.length) { try { return await _oilRunChain(slow, key); } catch (e) { note(e); } }
+  const err = new Error('Live oil prices are not available right now.'); err.attempts = attempts; throw err;
 }
 
 // ── Last good prices, remembered ──
@@ -18563,6 +18582,9 @@ function connChecks() {
     { group: 'Oil', name: 'Relay allorigins (JSON) → Yahoo', run: async () => price(await _oilViaWrapper(yahoo('query1'))) },
     { group: 'Oil', name: 'Relay allorigins (raw) → Yahoo', run: async () => price(await _oilViaRaw(yahoo('query2'))) },
     { group: 'Oil', name: 'Relay codetabs → Yahoo', run: async () => price(await _oilViaCodetabs(yahoo('query1'))) },
+    // the exact requests the Fuel tab makes (the chart window you have selected), and the wider window it falls back to
+    ..._oilSources('brent', _oilRange).filter(s => s.parallel).map(s => ({ group: 'Oil', name: `As the app asks (${_oilRange}) · ${s.label}`, run: async () => { const d = await s.run(); return `${d.pts.length} point${d.pts.length === 1 ? '' : 's'}, Brent $${d.current.toFixed(2)}`; } })),
+    ...(OIL_WIDE[_oilRange] ? [{ group: 'Oil', name: `Wider window (${OIL_WIDE[_oilRange].range}) · ${_oilSources('brent', _oilRange, true)[0].label}`, run: async () => { const d = _oilTrim(await _oilSources('brent', _oilRange, true)[0].run(), OIL_WIDE[_oilRange].keepMs); return `${d.pts.length} points in the window, Brent $${d.current.toFixed(2)}`; } }] : []),
   ];
   if (eia) list.push({ group: 'Oil', name: 'EIA spot prices (your key)', run: async () => { const d = await _oilViaEia('brent', '1d', eia); return `Brent $${d.current.toFixed(2)} (EIA price of ${d.asOf})`; } });
   return list;
@@ -18667,6 +18689,11 @@ function renderOilChart() {
     if (wti)             series.push({ key:'wti',   pts:wti.pts,   color:'var(--Am)', label:'WTI' });
     if (brent && compare)series.push({ key:'brent', pts:brent.pts, color:'var(--Bm)', label:'Brent' });
   }
+  // A series with fewer than two points cannot be a line over time (a single saved or last-trade price): its price is in the tiles above. Drawing it would
+  // stretch the time axis between unrelated moments and leave a lonely dot, so only series with a history are drawn, and with none there is a note instead.
+  const drawable = series.filter(s => s.pts.length >= 2);
+  if (!drawable.length) { wrap.innerHTML = '<div style="font-size:12px;color:var(--ink3);padding:14px 4px;line-height:1.5">No price history to draw right now: only the last known price is available (the tiles above show it). ↻ Refresh tries again.</div>'; return; }
+  series.length = 0; series.push(...drawable);
 
   // Unified price range across active series
   const allPrices = series.flatMap(s=>s.pts.map(p=>p.p));
@@ -24405,6 +24432,26 @@ function runSmokeTest() {
       expect(_ecbObservations(j).map(o => o.period + ':' + o.value).join(), '2026-12-23:2.75,2026-09-16:2.5', 'observations newest first, empty ones skipped');
       expect(_ecbLatest(j).value, 2.75, '_ecbLatest is the first of them');
       expectTrue(/content blocker/.test(_connHint('Load failed')) && _connHint('HTTP 500') === 'HTTP 500', 'the vague browser error is explained, real ones are left alone');
+    });
+    test('oil chart: a series with fewer than two points is not drawn; with none there is a note; a wide Yahoo window is trimmed to the chart window', () => {
+      const keepD = DATA, keepB = _oilCache.brent, keepW = _oilCache.wti, keepR = _oilRange;
+      try {
+        DATA = { ...FRESH(), settings: { oilBenchmark: 'brent' } }; _oilRange = '1d';
+        const one = t => ({ pts: [{ t, p: 83.33 }], current: 83.33, prev: 84, currency: 'USD', ts: t, source: 'Yahoo' });
+        _oilCache.brent = one(1765000000000); _oilCache.wti = one(1764000000000);
+        renderOilChart(); const html = el('oil-chart').innerHTML;
+        expectTrue(/No price history to draw/.test(html) && !/<svg/.test(html), 'two single points: a note, not a chart with two lonely dots');
+        _oilCache.brent = { ...one(1765000000000), pts: Array.from({ length: 5 }, (_, i) => ({ t: 1765000000000 + i * 300000, p: 80 + i })) };
+        renderOilChart(); const html2 = el('oil-chart').innerHTML;
+        expectTrue(/<svg/.test(html2) && /Brent/.test(html2) && !/WTI/.test(html2), 'one series with a history is drawn, the one-point series is left to its tile');
+        const d = { pts: Array.from({ length: 200 }, (_, i) => ({ t: i * 900000, p: 80 })), current: 80 };      // 200 quarter-hours = 50 h
+        const tr = _oilTrim(d, 24 * 3600000);
+        expect(tr.pts.length, 97, 'the last 24 h (97 points from the last point back)'); expect(tr.pts[tr.pts.length - 1].t, 199 * 900000, 'ends at the newest point');
+        expect(_oilTrim({ pts: [{ t: 5, p: 1 }], current: 1 }, 1000).pts.length, 1, 'a single point stays');
+        expect(OIL_WIDE['1d'].range + '/' + OIL_WIDE['1d'].interval, '5d/15m', 'the 24 h chart falls back to 5 days of 15-minute bars');
+        const u = _oilSources('brent', '1d', true)[0], n = _oilSources('brent', '1d')[0];
+        expectTrue(_oilSources('brent', '1d', true).every(s => s.parallel) && !!u && !!n, 'the wide window uses the relays only (EIA is a separate last resort)');
+      } finally { DATA = keepD; _oilCache.brent = keepB; _oilCache.wti = keepW; _oilRange = keepR; }
     });
   } finally {
     DATA = _realData; // always restore, even if a test threw somewhere unexpected above
